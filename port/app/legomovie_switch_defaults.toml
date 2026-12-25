@@ -1,0 +1,107 @@
+# The LEGO Movie Videogame for Nintendo Switch: fixed settings compiled into the NRO.
+# Applied before legomovie_nx.toml (next to the NRO), which holds the player's options.
+#
+# Everything not named here is the base's default. A key that changes the picture is here only with its reason.
+renut_gpu_backend = "deko3d"
+banjo_renderer = "renut"
+gpu_plugin = ""
+masseffect_renderer_native = false
+gpu_allow_invalid_fetch_constants = true
+kernel_scatter_read_offset_zero = true
+switch_software_keyboard = true
+banjo_cpu_enhancements = true
+banjo_noncpu_enhancements = true
+banjo_gpu_boost = true
+
+# Guest physical memory. The game takes 352 MB, asks how much is left and takes all of that but 18 MB (sub_824FED10).
+# It creates its Direct3D resources itself, so the renderer's own blocks can be small: the record heap holds nothing but
+# the gamma scratch, and nothing reads the ring sink.
+renut_record_heap_mb = 1
+renut_ring_sink_mb = 1
+renut_vertices_scratch_mb = 2
+
+# Picture.
+msaa_level = 1
+banjo_renut_smaa = false
+banjo_renut_smaa_after_ps = ""
+renut_resolution = "720p"
+banjo_renut_render_height_handheld = 720
+banjo_renut_render_height_docked = 720
+# A steady 30 fps at the console's own clocks: the 3D image goes down to 540 lines while the GPU needs more than 31 ms a
+# frame, and up again when it has the time.
+banjo_renut_dynamic_resolution_handheld = true
+banjo_renut_dynamic_resolution_docked = true
+banjo_renut_dynamic_handheld_low = 540
+banjo_renut_dynamic_handheld_high = 720
+banjo_renut_dynamic_docked_low = 540
+banjo_renut_dynamic_docked_high = 720
+banjo_renut_dynamic_gpu_ms = 31.0
+# Frames are released on the display's refresh: at 30 fps each stays for two of them.
+banjo_display_sync = true
+renut_post_process_precision = "Game"
+renut_vsync = false
+# The game clears G-buffer targets 1 and 2 (8_8_8_8 at EDRAM 512 and 1024) as depth surfaces of the same tiles.
+asura_renut_clear_aliases_32bpp = true
+# It resolves the depth, draws it back into EDRAM 1328 as an 8_8_8_8 colour (ps 4BC8814238AA28C2) and binds the same
+# tiles as its depth buffer. That shader writes 0 where the stencil's byte is, so the stencil needs no passes of its own.
+sasrt_renut_depth_restore = true
+renut_restore_stencil = false
+# Shadow maps, the light buffer and the post targets share EDRAM tiles within a frame.
+blur_renut_wipe_overwritten = true
+# A surface header may be rewritten before the render thread replays the draw that bound it.
+banjo_renut_all_surface_headers = true
+
+# The lamps' and the sun's glows fade by the visible share of a small quad, from two occlusion queries each. The stand-in
+# answer (1000 samples for every query) shows every glow through walls.
+renut_occlusion_real = true
+
+# Input: by letter (the Switch's A is the pad's A), as the emulated-GPU port has it.
+input_xbox_layout = false
+input_menu_combo = "PLUS+MINUS"
+asura_input_menu_combo_whole_hidden = true
+
+# The upload and compile threads (as Watch Dogs, whose Switch builds measured them).
+sasrt_compile_threads_core = 2
+asura_switch_ui_thread_off_core0 = true
+banjo_code_blocks = false
+clock_no_scaling = true
+
+# A released semaphore's unit goes to the thread that waits for it, as on the Xbox, not to whichever thread takes it first.
+# The game's queues count on it (docs/legomovie-notes.md, "Threads").
+thread_semaphore_address_wait = true
+
+# Speed, none of it particular to a game: as Watch Dogs' Switch builds have them, whose author measured them on the
+# console. Two of that set stay out: rr6_frames_ahead = 2 (the game may rewrite data the render thread has yet to read)
+# and switch_guest_stack_mb = 2 (this game's deepest stack is not known, and memory is not short).
+asura_deko3d_vtx_state_dedupe = true
+asura_renut_view_sync_32bpp = true
+dmc_renut_view_sync_write_seq = true
+gears_fused_fp10_resolve = true
+banjo_renut_texture_park = true
+watchdogs_color_handover_pingpong = true
+watchdogs_renut_depth_backup_copy = true
+watchdogs_renut_spec_cached_sync = true
+watchdogs_renut_prebuild_cached_only = true
+audio_xma_in_worker = 3
+heap_used_bitmap = true
+kernel_critsec_direct_futex = true
+kernel_critsec_spin = 48
+kernel_handle_lookup_striped = true
+thread_mutant_acquire_fast = true
+
+# What the CPU and the GPU spend their time on, for work on the speed: set these in legomovie_nx.toml
+# (logs/rex/rex_profile.log, "GPU profile" in logs/renut_NNN.log).
+#   switch_profile_stacks = true
+#   switch_profile_stacks_ms = 4
+#   renut_gpu_profile = 10.0
+
+# For bug reports: logs (logs/ next to the NRO), the stall watchdog, frame captures on L3 + R3 (captures/).
+log_level = "info"
+log_file_writer = true
+banjo_show_fps = false
+banjo_show_profiler = false
+banjo_stall_watch_seconds = 5
+banjo_stall_watch_waits = true
+s4ep2_frame_capture = true
+s4ep2_capture_combo = true
+s4ep2_capture_auto_s = 0

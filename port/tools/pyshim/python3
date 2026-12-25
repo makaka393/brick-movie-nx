@@ -1,0 +1,3 @@
+#!/bin/sh
+# legomovie-renut: python3 with tools/pyshim (the xxhash shim) on the path, for CMake's PYTHON_EXECUTABLE.
+PYTHONPATH="$(dirname "$(readlink -f "$0")")${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 "$@"

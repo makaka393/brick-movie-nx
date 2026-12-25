@@ -1,0 +1,10 @@
+# The base, everything made from the game, and the build: never in this repository
+/work/
+/work.new/
+/sdcard/
+*.nro
+*.nsp
+*.xex
+*.keys
+*.log
+pipeline_list.bin

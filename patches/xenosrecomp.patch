@@ -1,0 +1,51 @@
+diff --git a/app/thirdparty/reblue-XenosRecomp/XenosRecomp/main.cpp b/app/thirdparty/reblue-XenosRecomp/XenosRecomp/main.cpp
+index 76de754e257b73b76022f6b7b8fce4ba078f54aa..7d87278095e3b341d29ce23f35a1472a66211736 100644
+--- a/app/thirdparty/reblue-XenosRecomp/XenosRecomp/main.cpp
++++ b/app/thirdparty/reblue-XenosRecomp/XenosRecomp/main.cpp
+@@ -17,4 +17,29 @@ static std::atomic<size_t> indexedLiteralShaders{0};  // vivapinata-nx: shaders
+ #include <mutex>
++#include <thread>
+ #include <vector>
+ 
++// legomovie-renut: libstdc++ runs std::execution::par_unseq over a map's iterators on one thread (its parallel back end
++// wants random access), so a Linux host gets a thread pool.
++template <typename Map, typename F>
++static void forEachShader(Map& map, F&& f)
++{
++#if defined(__GLIBCXX__)
++    std::vector<typename Map::value_type*> items;
++    items.reserve(map.size());
++    for (auto& entry : map)
++        items.push_back(&entry);
++    std::atomic<size_t> next{0};
++    std::vector<std::thread> pool;
++    for (unsigned t = std::max(1u, std::thread::hardware_concurrency()); t != 0; --t)
++        pool.emplace_back([&] {
++            for (size_t i; (i = next.fetch_add(1)) < items.size();)
++                f(*items[i]);
++        });
++    for (auto& t : pool)
++        t.join();
++#else
++    std::for_each(std::execution::par_unseq, map.begin(), map.end(), f);
++#endif
++}
++
+ static std::unique_ptr<uint8_t[]> readAllBytes(const char* filePath, size_t& fileSize)
+@@ -261,3 +286,3 @@ int main(int argc, char** argv)
+ 
+-        std::for_each(std::execution::par_unseq, shaders.begin(), shaders.end(), [&](auto& hashShaderPair)
++        forEachShader(shaders, [&](auto& hashShaderPair)
+             {
+diff --git a/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h b/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
+index 3d08116404ce677618636426e35b7e6291b468e2..21e83b02e77fb72d16d1cd08b9259ac58d0b7281 100644
+--- a/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
++++ b/app/thirdparty/reblue-XenosRecomp/XenosRecomp/shader_common.h
+@@ -53,4 +53,6 @@
+ // (then rebuild the shader cache and the host).
++// legomovie-renut: 1. The LEGO Movie's memory export shader A58EBA123EFB541C reads POSITION0-7, and the game waits for what
++// it writes: without it the loading screen never ends.
+ #ifndef RENUT_VERTEX_INPUTS_POSITION5_7
+-#define RENUT_VERTEX_INPUTS_POSITION5_7 0
++#define RENUT_VERTEX_INPUTS_POSITION5_7 1
+ #endif

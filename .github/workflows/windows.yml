@@ -1,0 +1,46 @@
+# Runs build.cmd on a real Windows as far as it goes without a game: the Linux for the build, the packages, the base, the
+# patches, and the tools. Nothing of a game is here, so the steps that read one cannot run.
+name: Windows
+on:
+  push:
+    paths: ['build.cmd', 'build.sh', 'setup-arch.sh', 'windows/**', 'patches/**', 'port/**', '.github/workflows/**']
+  workflow_dispatch:
+jobs:
+  build-cmd:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: a folder with spaces
+      - name: WSL
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = '1'
+          wsl.exe --version
+          wsl.exe --status
+          exit 0
+      - name: build.cmd nogame tools
+        shell: cmd
+        run: call "a folder with spaces\build.cmd" nogame tools
+      - name: Once more, with everything there
+        shell: cmd
+        run: call "a folder with spaces\build.cmd" nogame tools
+      - name: A folder without the game
+        shell: cmd
+        run: |
+          mkdir "%TEMP%\not a game"
+          call "a folder with spaces\build.cmd" "%TEMP%\not a game" && exit /b 1
+          exit /b 0
+      - name: A folder with Cyrillic letters, spaces and other files in it
+        shell: pwsh
+        run: |
+          $game = "$env:TEMP\игра с пробелом"
+          New-Item -ItemType Directory $game | Out-Null
+          foreach ($f in 'default.xex', 'GAME.DAT', 'GAME.HDR', 'GAME0.DAT', 'GAME0.HDR', 'GAME1.DAT', 'GAME1.HDR') {
+            Set-Content -LiteralPath "$game\$f" 'not a game'
+          }
+          $out = & '.\a folder with spaces\build.cmd' $game | Out-String
+          $out
+          if ($LASTEXITCODE -eq 0 -or $out -notmatch 'is not the one this port is made for') { exit 1 }
+          exit 0

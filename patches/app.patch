@@ -1,0 +1,1762 @@
+diff --git a/app/CMakeLists.txt b/app/CMakeLists.txt
+index 377cc65ee8d8e011b184b8eab482c929b01bd2bf..5c7b7383a35974e9a1220f2680ea39bc7ca4d4e1 100644
+--- a/app/CMakeLists.txt
++++ b/app/CMakeLists.txt
+@@ -250,3 +250,3 @@ endif()
+ # port sets its own here.
+-set(RENUT_GAME_NAME "Watch Dogs")
++set(RENUT_GAME_NAME "The LEGO Movie Videogame (unofficial port)")
+ 
+@@ -305,2 +305,5 @@ set(RENUT_SOURCES
+     src/cpu/watchdogs_wave38_natives.cpp
++    src/cpu/legomovie_natives.cpp
++    src/cpu/legomovie_movie.cpp
++    src/cpu/legomovie_stream_watch.cpp
+     ${BANJO_HOT_SHARD_FILES}  # BANJO_HOT_SHARD_COUNT, above
+@@ -309,5 +312,6 @@ set(RENUT_SOURCES
+     src/native/nfsmw_nativo_captura.cpp
++    src/legomovie_splash.cpp
+     src/watchdogs_startup_overlay.cpp
+-    src/watchdogs_thunks.cpp
+-    generated/watchdogs_embedded_assets.cpp
++    # src/watchdogs_thunks.cpp: Watch Dogs vtable thunks (LEGO Movie has none)
++    src/watchdogs_embedded_assets.cpp
+ )
+@@ -355,3 +359,3 @@ target_include_directories(renut PRIVATE "${RENUT_BUILD_STAMP_DIR}")
+ set_source_files_properties(src/build_stamp.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+-set_source_files_properties(generated/watchdogs_embedded_assets.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
++set_source_files_properties(src/watchdogs_embedded_assets.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+ 
+@@ -370,6 +374,6 @@ endif()
+ if(REXGLUE_PLATFORM_SWITCH AND TARGET rexcore)
+-    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/watchdogs-nx/watchdogs_nx.nro")
++    target_compile_definitions(rexcore PRIVATE REX_SWITCH_FALLBACK_EXE="/switch/legomovie-renut/legomovie-renut.nro")
+ endif()
+ if(REXGLUE_PLATFORM_SWITCH AND TARGET rexglue_switch_startup)
+-    target_compile_definitions(rexglue_switch_startup PRIVATE REX_SWITCH_TOML_NAME="watchdogs_nx.toml")
++    target_compile_definitions(rexglue_switch_startup PRIVATE REX_SWITCH_TOML_NAME="legomovie_nx.toml")
+ endif()
+@@ -456,2 +460,5 @@ set(BANJO_HOT_SOURCES src/cpu/banjo_hot_guest.cpp
+     src/cpu/watchdogs_wave38_natives.cpp
++    src/cpu/legomovie_natives.cpp
++    src/cpu/legomovie_movie.cpp
++    src/cpu/legomovie_stream_watch.cpp
+     ${BANJO_HOT_SHARD_FILES}
+@@ -1210,3 +1217,3 @@ if(REXGLUE_PLATFORM_SWITCH)
+             else()
+-                foreach(_renut_toml watchdogs_switch_defaults.toml watchdogs_switch.toml)
++                foreach(_renut_toml legomovie_switch_defaults.toml legomovie_switch.toml)
+                     execute_process(
+@@ -1227,4 +1234,4 @@ if(REXGLUE_PLATFORM_SWITCH)
+         endif()
+-        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/watchdogs_switch_defaults.toml" KATAMARI_BUILTIN_TEXT)
+-        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/watchdogs_switch.toml" KATAMARI_PLAYER_TEXT)
++        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/legomovie_switch_defaults.toml" KATAMARI_BUILTIN_TEXT)
++        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/legomovie_switch.toml" KATAMARI_PLAYER_TEXT)
+         configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/katamari_builtin_config.h.in"
+@@ -1234,6 +1241,11 @@ if(REXGLUE_PLATFORM_SWITCH)
+         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+-                     "${CMAKE_CURRENT_SOURCE_DIR}/watchdogs_switch_defaults.toml"
+-                     "${CMAKE_CURRENT_SOURCE_DIR}/watchdogs_switch.toml")
++                     "${CMAKE_CURRENT_SOURCE_DIR}/legomovie_switch_defaults.toml"
++                     "${CMAKE_CURRENT_SOURCE_DIR}/legomovie_switch.toml")
+     endif()
+-    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/watchdogs_icon.jpg")
++    # The start-up card (src/legomovie_splash.cpp): its pictures are embedded by the assembler.
++    file(GLOB LEGOMOVIE_SPLASH CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/splash/marea_*.jpg")
++    set_source_files_properties(src/legomovie_splash.cpp PROPERTIES
++        COMPILE_DEFINITIONS "LEGOMOVIE_SPLASH_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/splash\""
++        OBJECT_DEPENDS "${LEGOMOVIE_SPLASH}")
++    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/legomovie_icon.jpg")
+     set(RENUT_ICON_ARG)
+@@ -1244,4 +1256,4 @@ if(REXGLUE_PLATFORM_SWITCH)
+         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
+-        AUTHOR "Bánh Mì"
+-        VERSION "1.0.1"
++        AUTHOR "makaka393 (reNut: Bánh Mì, ChanseyIsTheBest)"
++        VERSION "1.0.0"
+         ${RENUT_ICON_ARG})
+diff --git a/app/src/cpu/hot/banjo_hot_overrides.h b/app/src/cpu/hot/banjo_hot_overrides.h
+index b0a6db6dce7bd05ac4cbb6800cf81bbe870775e1..24636218963f098d8938fc6a7a405cf20028588e 100644
+--- a/app/src/cpu/hot/banjo_hot_overrides.h
++++ b/app/src/cpu/hot/banjo_hot_overrides.h
+@@ -579,3 +579,3 @@ template <>
+   if (ctx.r3.u32 == 1u) {
+-    constexpr uint32_t dst_base = 0x8417AA90u;  // TU4 sub_839C8420: lis -31720 + addi -21872
++    constexpr uint32_t dst_base = 0x8417AA90u;  // TU4 sub_83031358: lis -31720 + addi -21872
+     const uint32_t src_base = ::banjo::hand::wd_detail::Load32(base, obj + 60u);
+@@ -635,3 +635,3 @@ template <>
+ 
+-    constexpr uint32_t cnt_va = 0x84083D98u;  // TU4 sub_839C81D8: lis -31736 + addi 15768
++    constexpr uint32_t cnt_va = 0x84083D98u;  // TU4 sub_83031110: lis -31736 + addi 15768
+     if ((cnt_va & 3u) == 0u && ::banjo::hand::detail::Straight(cnt_va, 4u) &&
+@@ -647,3 +647,3 @@ template <>
+         const uint32_t val =
+-            ::banjo::hand::wd_detail::Load32(base, 0x84207404u);  // TU4 sub_839C81D8: lis -31712 + lwz 29700
++            ::banjo::hand::wd_detail::Load32(base, 0x84207404u);  // TU4 sub_83031110: lis -31712 + lwz 29700
+         ::banjo::hand::wd_detail::Store32(base, obj + 100u, val);
+diff --git a/app/src/cpu/watchdogs_wave38_natives.cpp b/app/src/cpu/watchdogs_wave38_natives.cpp
+index a477caec7fda6a5040545e1a62059009b842c63a..1dbd4bc0d9c3501438f308c9694b16127e4f8f1b 100644
+--- a/app/src/cpu/watchdogs_wave38_natives.cpp
++++ b/app/src/cpu/watchdogs_wave38_natives.cpp
+@@ -9,2 +9,8 @@
+ 
++REX_EXTERN(__imp__sub_82FDF1E0);
++REX_EXTERN(__imp__sub_82FE1AF0);
++
++// LEGO Movie: only the three CRT functions both games link are bound here (matched word for word: 0x82FE0300 uint64 to
++// double, 0x82FDF1E0 strchr, 0x82FE1AF0 strncmp). The rest replaces Watch Dogs' own functions.
++#if defined(RENUT_WATCHDOGS)
+ REX_EXTERN(__imp__sub_83373A58);
+@@ -12,4 +18,2 @@ REX_EXTERN(__imp__sub_83373878);
+ REX_EXTERN(__imp__sub_83957F50);
+-REX_EXTERN(__imp__sub_83955BB0);
+-REX_EXTERN(__imp__sub_83954360);
+ REX_EXTERN(__imp__sub_83984128);
+@@ -112,5 +116,7 @@ REX_HOOK_RAW(sub_83373878) { ::watchdogs::wave38::JobRingPop<7u>(ctx, base, &__i
+ 
++#endif  // RENUT_WATCHDOGS
++
+ // __uint64_to_double helper (100 callers).
+-BANJO_HOT_SYM_DECL(sub_83952DE0)
+-REX_HOOK_RAW(sub_83952DE0) {
++BANJO_HOT_SYM_DECL(sub_82FE0300)
++REX_HOOK_RAW(sub_82FE0300) {
+   (void)base;
+@@ -127,2 +133,3 @@ REX_HOOK_RAW(sub_83952DE0) {
+ 
++#if defined(RENUT_WATCHDOGS)
+ // CRT wcscmp on big-endian UTF-16 strings.
+@@ -167,6 +174,7 @@ REX_HOOK_RAW(sub_83957F50) {
+ }
++#endif  // RENUT_WATCHDOGS
+ 
+ // CRT strchr.
+-BANJO_HOT_SYM_DECL(sub_83955BB0)
+-REX_HOOK_RAW(sub_83955BB0) {
++BANJO_HOT_SYM_DECL(sub_82FDF1E0)
++REX_HOOK_RAW(sub_82FDF1E0) {
+   uint32_t s = ctx.r3.u32;
+@@ -182,3 +190,3 @@ REX_HOOK_RAW(sub_83955BB0) {
+       ctx.r3.u64 = s;
+-      __imp__sub_83955BB0(ctx, base);
++      __imp__sub_82FDF1E0(ctx, base);
+       return;
+@@ -212,3 +220,3 @@ REX_HOOK_RAW(sub_83955BB0) {
+       ctx.r3.u64 = s;
+-      __imp__sub_83955BB0(ctx, base);
++      __imp__sub_82FDF1E0(ctx, base);
+       return;
+@@ -220,4 +228,4 @@ REX_HOOK_RAW(sub_83955BB0) {
+ // CRT strncmp.
+-BANJO_HOT_SYM_DECL(sub_83954360)
+-REX_HOOK_RAW(sub_83954360) {
++BANJO_HOT_SYM_DECL(sub_82FE1AF0)
++REX_HOOK_RAW(sub_82FE1AF0) {
+   const int32_t n_signed = ctx.r5.s32;
+@@ -239,3 +247,3 @@ REX_HOOK_RAW(sub_83954360) {
+       ctx.r5.u64 = rem;
+-      __imp__sub_83954360(ctx, base);
++      __imp__sub_82FE1AF0(ctx, base);
+       return;
+@@ -258,3 +266,3 @@ REX_HOOK_RAW(sub_83954360) {
+       ctx.r5.u64 = rem + chunk;
+-      __imp__sub_83954360(ctx, base);
++      __imp__sub_82FE1AF0(ctx, base);
+       return;
+@@ -267,2 +275,3 @@ REX_HOOK_RAW(sub_83954360) {
+ 
++#if defined(RENUT_WATCHDOGS)
+ #ifndef BANJO_HOT_SYM_DECL
+@@ -315 +324,2 @@ REX_HOOK_RAW(sub_839840B8) {
+ }
++#endif  // RENUT_WATCHDOGS
+diff --git a/app/src/game_menu.cpp b/app/src/game_menu.cpp
+index 0984a4f9e7046e968bc5a9e73bb3c401d6b8c1f8..e839750b614099509b78ee66a22822999bc633e8 100644
+--- a/app/src/game_menu.cpp
++++ b/app/src/game_menu.cpp
+@@ -59,2 +59,7 @@ REXCVAR_DEFINE_STRING(menu_color, "Green", "UI",
+                       "The game menu's colour: Green, Yellow, Red, Blue, Purple, Pink, Orange, White or Rainbow");
++// legomovie-renut: Ryujinx without a firmware has no shared fonts and stops at the first request for one.
++REXCVAR_DEFINE_BOOL(switch_system_fonts, true, "Menu",
++                    "Switch: the console's shared fonts in the game menu (and for the glyphs another menu_font lacks). false: "
++                    "the built-in font only, for an emulator without a firmware")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_STRING(menu_font, "System", "UI",
+@@ -681,4 +686,6 @@ void AddGameMenuFonts(ImFontAtlas* atlas) {
+ #if REX_PLATFORM_SWITCH
+-  plInitialize(0 /* PlServiceType_User */);  // for the shared fonts (System, and the merged ones)
+-  if (!data) {  // System (the default): the console's shared font
++  const bool system_fonts = REXCVAR_GET(switch_system_fonts);
++  if (system_fonts)
++    plInitialize(0 /* PlServiceType_User */);  // for the shared fonts (System, and the merged ones)
++  if (!data && system_fonts) {  // System (the default): the console's shared font
+     BlurPlFontData font{};
+@@ -702,2 +709,4 @@ void AddGameMenuFonts(ImFontAtlas* atlas) {
+     for (int type : {0 /* Standard */, 4 /* KO */, 1 /* ChineseSimplified */, 3 /* ChineseTraditional */}) {
++      if (!system_fonts)
++        break;
+       BlurPlFontData shared{};
+diff --git a/app/src/renut_app.h b/app/src/renut_app.h
+index 600aecdfe3c3a33b719de1bbb6d119fc90a08a5f..e6415159b688f9362f8c3a79e07ca610a0e82a2f 100644
+--- a/app/src/renut_app.h
++++ b/app/src/renut_app.h
+@@ -31,2 +31,3 @@
+ #include "me/me_native_system.h"
++#include "legomovie_splash.h"
+ #include "watchdogs_startup_overlay.h"
+@@ -48,3 +49,3 @@ REXCVAR_DECLARE(std::string, update_data_root);
+ #if defined(KATAMARI_BUILTIN_CONFIG)
+-#include "katamari_builtin_config.h"  // generated from app/watchdogs_switch_defaults.toml and watchdogs_switch.toml (CMake)
++#include "katamari_builtin_config.h"  // generated from app/legomovie_switch_defaults.toml and legomovie_switch.toml (CMake)
+ #endif
+@@ -182,4 +183,5 @@ public:
+                                                             [this] { return immediate_drawer(); });
+-        startup_dialog_ = std::make_unique<watchdogs::WatchDogsStartupDialog>(
+-            drawer, [this] { return immediate_drawer(); });
++        // LEGO Movie: no startup dialog (Watch Dogs' title update and DLC installer); startup_dialog_ stays empty. A card
++        // is shown while the game starts instead (legomovie_splash.h).
++        startup_card_ = legomovie::MakeStartupCard(drawer, [this] { return immediate_drawer(); });
+ #if !REX_PLATFORM_SWITCH
+@@ -200,3 +202,3 @@ public:
+     void OnPreSetup(rex::RuntimeConfig& config) override {
+-        REXLOG_INFO("[watchdogs] Watch Dogs TU4 (555308B7, v0.0.4.6) build={} profile={}",
++        REXLOG_INFO("[legomovie] The LEGO Movie Videogame TU2 (57520841) build={} profile={}",
+                     RexAppBuildStamp(), REXCVAR_GET(profile));
+@@ -279,18 +281,6 @@ public:
+ 
++    // LEGO Movie: the TU2-patched default.xex in the game folder (game:\default.xex, the SDK's default).
+     void OnLoadXexImage(std::string& xex_image) override {
+-        auto* rt = runtime();
+-        if (!rt) return;
+-        std::error_code ec;
+-        const auto& upd = rt->update_data_root();
+-        const auto& game = rt->game_data_root();
+-        if (!upd.empty() && std::filesystem::is_regular_file(upd / "game.xex", ec)) {
+-            xex_image = "update:\\game.xex";
+-        } else if (!upd.empty() && std::filesystem::is_regular_file(upd / "disc001" / "game.xex", ec)) {
+-            xex_image = "update:\\disc001\\game.xex";
+-        } else if (!upd.empty() && std::filesystem::is_regular_file(upd / "disc002" / "game.xex", ec)) {
+-            xex_image = "update:\\disc002\\game.xex";
+-        } else if (!game.empty() && std::filesystem::is_regular_file(game / "game.xex", ec)) {
+-            xex_image = "game:\\game.xex";
+-        }
+-        REXLOG_INFO("[watchdogs] Selected entrypoint XEX: {}", xex_image);
++        xex_image = "game:\\default.xex";
++        REXLOG_INFO("[legomovie] Entrypoint XEX: {}", xex_image);
+     }
+@@ -302,6 +292,7 @@ public:
+         blur::small_alloc::Enable();
+-        MountWatchDogsDiscLayers();
+-        if (runtime()) {
+-            watchdogs::RegisterExtraThunks(runtime()->function_dispatcher());
+-        }
++#if BANJO_RENUT_RENDERER
++        // legomovie-renut: the renderer's guest physical memory before the game takes it all (app_integration.h).
++        if (banjo::renut_gpu::Active() && !renut::gpu::ReserveGuestMemoryEarly())
++            REXLOG_ERROR("[legomovie] reserving the renderer's guest memory before the game failed");
++#endif
+         // katamari-nx (2026-10-31): DLC packages in the "dlc" folder next to the NRO / exe installed before the game
+@@ -372,2 +363,3 @@ public:
+         }
++        startup_card_.reset();
+         game_menu_.reset();
+@@ -400,4 +392,7 @@ public:
+         // every built-in setting.
+-        paths.config_path = rex::filesystem::GetExecutableFolder() / "watchdogs_nx.toml";
++        paths.config_path = rex::filesystem::GetExecutableFolder() / "legomovie_nx.toml";
+ #endif
++        // LEGO Movie: the extracted game (default.xex with TU2 applied, GAME*.DAT) in "game" next to the NRO / exe,
++        // or "game_root" as the base has it, or the emulated-GPU port's sdmc:/switch/legomovie/game (hbmenu lists only
++        // the NRO named after its folder, so this one lives in a folder of its own and shares that copy of the game).
+         if (paths.game_data_root.empty()) {
+@@ -405,35 +400,9 @@ public:
+             std::error_code ec;
+-            if (!folder.empty()) {
+-                const std::vector<std::filesystem::path> play_candidates = {
+-                    folder / "game",
+-                    folder / "game" / "disc2",
+-                    folder / "game" / "Disc2",
+-                    folder / "disc2",
+-                    folder / "Disc2",
+-                    folder / "game_root",
+-                    folder / "game_root" / "disc2",
+-                    folder / "game_root" / "Disc2",
+-                };
+-                auto has_play_disc_files = [](const std::filesystem::path& dir) {
+-                    std::error_code fec;
+-                    return std::filesystem::is_regular_file(dir / "early_loc.xml", fec) ||
+-                           std::filesystem::is_regular_file(dir / "game.xex", fec);
+-                };
+-                for (const auto& cand : play_candidates) {
+-                    if (std::filesystem::is_directory(cand, ec) && has_play_disc_files(cand)) {
+-                        paths.game_data_root = cand;
+-                        break;
+-                    }
+-                    ec.clear();
+-                }
+-                if (paths.game_data_root.empty()) {
+-                    for (const char* name : {"game", "disc2", "game_root", "disc1"}) {
+-                        const auto extracted = folder / name;
+-                        if (std::filesystem::is_directory(extracted, ec)) {
+-                            paths.game_data_root = extracted;
+-                            break;
+-                        }
+-                        ec.clear();
+-                    }
++            for (const auto& extracted : {folder / "game", folder / "game_root",
++                                          folder.parent_path() / "legomovie" / "game"}) {
++                if (!folder.empty() && std::filesystem::is_regular_file(extracted / "default.xex", ec)) {
++                    paths.game_data_root = extracted;
++                    break;
+                 }
++                ec.clear();
+             }
+@@ -548,2 +517,3 @@ public:
+         }
++        if (startup_card_) startup_card_->Begin();  // the game goes on loading behind it
+         if (!startup_dialog_) {
+@@ -566,97 +536,2 @@ public:
+ private:
+-    void MountWatchDogsDiscLayers() {
+-        auto* rt = runtime();
+-        auto* vfs = rt ? rt->file_system() : nullptr;
+-        if (!rt || !vfs) return;
+-
+-        const auto& game_root = rt->game_data_root();
+-        const auto& update_root = rt->update_data_root();
+-        REXLOG_INFO("[watchdogs] game_data_root={} update_data_root={}",
+-                    game_root.string(), update_root.string());
+-        const auto parent_root = game_root.parent_path();
+-        const auto exe_dir = rex::filesystem::GetExecutableFolder();
+-
+-        // Mount integrated TU4 Update/ (game.xex, patch.dat, patch.fat) at front of Partition1 so
+-        // game:\patch.dat and game:\patch.fat always override any older base disc files without manual TU install.
+-        std::vector<std::filesystem::path> update_layers;
+-        if (!update_root.empty()) {
+-            update_layers.push_back(update_root);
+-            update_layers.push_back(update_root / "disc001");
+-        }
+-        if (!exe_dir.empty()) {
+-            update_layers.push_back(exe_dir / "Update");
+-            update_layers.push_back(exe_dir / "update");
+-            update_layers.push_back(exe_dir / "Update" / "disc001");
+-        }
+-        for (const auto& udir : update_layers) {
+-            std::error_code ec;
+-            if (!std::filesystem::is_directory(udir, ec)) continue;
+-            if (!std::filesystem::is_regular_file(udir / "patch.dat", ec) &&
+-                !std::filesystem::is_regular_file(udir / "game.xex", ec)) {
+-                continue;
+-            }
+-            auto dev = std::make_unique<rex::filesystem::HostPathDevice>(
+-                "\\Device\\Harddisk0\\Partition1", udir, true);
+-            if (dev->Initialize() && vfs->RegisterDeviceFront(std::move(dev))) {
+-                REXLOG_INFO("[watchdogs] Mounted TU4 Update layer (front) {} -> \\Device\\Harddisk0\\Partition1",
+-                            udir.string());
+-                break;
+-            }
+-        }
+-
+-        const std::vector<std::filesystem::path> candidates = {
+-            game_root / "installation1",
+-            game_root / "installation2",
+-            parent_root / "disc1" / "installation1",
+-            parent_root / "disc1" / "installation2",
+-#if !REX_PLATFORM_SWITCH
+-            parent_root / "Disc1" / "installation1",
+-            parent_root / "Disc1" / "installation2",
+-#endif
+-            parent_root / "disc2" / "installation1",
+-            parent_root / "disc2" / "installation2",
+-            exe_dir / "game" / "installation1",
+-            exe_dir / "game" / "installation2",
+-            exe_dir / "game" / "disc1" / "installation1",
+-            exe_dir / "game" / "disc1" / "installation2",
+-            exe_dir / "disc1" / "installation1",
+-            exe_dir / "disc1" / "installation2",
+-#if !REX_PLATFORM_SWITCH
+-            exe_dir / "Disc1" / "installation1",
+-            exe_dir / "Disc1" / "installation2",
+-#endif
+-        };
+-        std::vector<std::string> mounted_canonical;
+-        for (const auto& dir : candidates) {
+-            std::error_code ec;
+-            if (!std::filesystem::is_directory(dir, ec)) continue;
+-            auto canon = std::filesystem::weakly_canonical(dir, ec);
+-            if (ec) canon = dir;
+-            std::string key = canon.generic_string();
+-#if REX_PLATFORM_SWITCH || defined(_WIN32)
+-            for (char& ch : key) {
+-                if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+-            }
+-#endif
+-            bool duplicate = false;
+-            for (const auto& prev : mounted_canonical) {
+-                if (prev == key) {
+-                    duplicate = true;
+-                    break;
+-                }
+-            }
+-            if (duplicate) continue;
+-
+-            auto dev = std::make_unique<rex::filesystem::HostPathDevice>(
+-                "\\Device\\Harddisk0\\Partition1", dir, !REXCVAR_GET(allow_game_relative_writes));
+-            if (dev->Initialize() && vfs->RegisterDevice(std::move(dev))) {
+-                mounted_canonical.push_back(std::move(key));
+-                REXLOG_INFO("[watchdogs] Mounted multi-disc layer {} -> \\Device\\Harddisk0\\Partition1",
+-                            dir.string());
+-            } else {
+-                REXLOG_WARN("[watchdogs] Failed to mount multi-disc layer {}", dir.string());
+-            }
+-        }
+-    }
+-
+     std::string      app_name_;
+@@ -670,2 +545,3 @@ private:
+     std::unique_ptr<watchdogs::WatchDogsStartupDialog> startup_dialog_;
++    std::unique_ptr<legomovie::StartupCard> startup_card_;
+     std::thread census_reporter_;  // port 395 (Gears-NX): the census under the emulated GPU (OnPostSetup)
+diff --git a/app/src/renut_engine/gpu/backend/present.cpp b/app/src/renut_engine/gpu/backend/present.cpp
+index 701e0ae5f459ca42c06a3f42405659b122531251..f81f78d13814e49b823090ea5d4e9062a9f795c3 100644
+--- a/app/src/renut_engine/gpu/backend/present.cpp
++++ b/app/src/renut_engine/gpu/backend/present.cpp
+@@ -95,2 +95,6 @@ REXCVAR_DEFINE_BOOL(vivapinata_present_lut_check, false, "Banjo/Diagnostics",
+ // Port 643: acquire next swapchain image on CPU so present doesn't wait for staged kicks on queue.
++REXCVAR_DEFINE_BOOL(renut_capture_overlays, false, "Renut",
++                    "The test captures show what is drawn over the game too (menus, the start-up card), also before the "
++                    "game's first frame")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_BOOL(renut_present_cpu_acquire, true, "Renut",
+@@ -624,4 +628,9 @@ constexpr plume::RenderFormat kCaptureFormat = plume::RenderFormat::B8G8R8A8_UNO
+ bool CaptureFrameLocked(VideoState &s, const PresentImage &image, rex::ui::RawImage &out) {
+-  const uint32_t w = image.source_width ? image.source_width : image.width;
+-  const uint32_t h = image.source_height ? image.source_height : image.height;
++  const bool overlays = REXCVAR_GET(renut_capture_overlays) && s.overlay_hook;
++  uint32_t w = image.source_width ? image.source_width : image.width;
++  uint32_t h = image.source_height ? image.source_height : image.height;
++  if (overlays && !image.texture) {
++    w = s.swap_chain->getWidth();
++    h = s.swap_chain->getHeight();
++  }
+   if (!w || !h || !Video::EnsureCommandListLocked())
+@@ -655,3 +664,3 @@ bool CaptureFrameLocked(VideoState &s, const PresentImage &image, rex::ui::RawIm
+ #if defined(PLUME_DEKO3D)
+-  if (REXCVAR_GET(banjo_renut_capture_raw) && IsDeko3D()) {
++  if (REXCVAR_GET(banjo_renut_capture_raw) && IsDeko3D() && !overlays) {
+     const auto *t = static_cast<const plume::Deko3DTexture *>(image.texture);
+@@ -689,3 +698,11 @@ bool CaptureFrameLocked(VideoState &s, const PresentImage &image, rex::ui::RawIm
+   cmd->setFramebuffer(c.framebuffer.get());
+-  RecordScanOut(s, image, w, h);
++  if (image.texture)
++    RecordScanOut(s, image, w, h);
++  else
++    cmd->clearColor(0, plume::RenderColor(0.0f, 0.0f, 0.0f, 1.0f));
++  if (overlays) {
++    cmd->setViewports(plume::RenderViewport(0.0f, 0.0f, float(w), float(h)));
++    cmd->setScissors(plume::RenderRect(0, 0, int32_t(w), int32_t(h)));
++    s.overlay_hook(cmd, c.framebuffer.get(), w, h);
++  }
+   cmd->setFramebuffer(nullptr);
+@@ -781,6 +798,9 @@ void ServeCaptureLocked(VideoState &s, const PresentImage *image) {
+   const uint64_t requested = c.requested.load(std::memory_order_acquire);
+-  if (requested == c.served_render || !image || !image->texture || image->descriptor == kInvalidDescriptor)
++  if (requested == c.served_render)
++    return;
++  const bool game = image && image->texture && image->descriptor != kInvalidDescriptor;
++  if (!game && !REXCVAR_GET(renut_capture_overlays))
+     return;
+   rex::ui::RawImage out;
+-  const bool ok = CaptureFrameLocked(s, *image, out);
++  const bool ok = CaptureFrameLocked(s, game ? *image : PresentImage{}, out);
+   c.served_render = requested;
+diff --git a/app/src/renut_engine/gpu/d3d/d3d_native_state.cpp b/app/src/renut_engine/gpu/d3d/d3d_native_state.cpp
+index 4d01f966763dbaf41bf931383cd84fb5b50b08cc..c4597f881edee6b52192d1180def4594ce9af564 100644
+--- a/app/src/renut_engine/gpu/d3d/d3d_native_state.cpp
++++ b/app/src/renut_engine/gpu/d3d/d3d_native_state.cpp
+@@ -11,2 +11,3 @@
+ #include "renut_engine/gpu/d3d/d3d_native.h"
++#include "renut_engine/gpu/d3d/title_addresses.h"
+ #include "renut_engine/gpu/banjo_renut_tuning.h"  // SSASR_NO_AB-safe tuning header
+@@ -801,4 +802,4 @@ constexpr SamplerStateFn kSamplerStateFns[kSamplerStates] = {
+ // N&B's state tables: {getter, setter, default} per state.
+-constexpr u32 kRenderStateTable = 0x84082708;   // Watch Dogs TU4 (sub_824EF8B0)
+-constexpr u32 kSamplerStateTable = 0x84082BC8;  // Watch Dogs TU4 (sub_824EF8B0)
++constexpr u32 kRenderStateTable = title::kRenderStateTable;    // read by InitializeApiState (sub_831571E8)
++constexpr u32 kSamplerStateTable = title::kSamplerStateTable;
+ constexpr u32 kTextureSamplers = 26;
+@@ -1750,3 +1751,3 @@ namespace {
+ // depth format (word_82005200).
+-constexpr u32 kFormatTable = 0x8200C7D0;  // Watch Dogs TU4 format table
++constexpr u32 kFormatTable = title::kFormatTable;
+ // The register packets between RB_COPY_CONTROL and RB_COPY_DEST_INFO.
+diff --git a/app/src/renut_engine/gpu/d3d/hooks/device.cpp b/app/src/renut_engine/gpu/d3d/hooks/device.cpp
+index c879fdd77f99a7e884e2fb5d23afc7e26e233d72..58cc252b303d549083b312df5e5d52a3570e3334 100644
+--- a/app/src/renut_engine/gpu/d3d/hooks/device.cpp
++++ b/app/src/renut_engine/gpu/d3d/hooks/device.cpp
+@@ -53,2 +53,3 @@
+ #include "renut_engine/gpu/d3d/d3d_native.h"
++#include "renut_engine/gpu/d3d/title_addresses.h"
+ #include "renut_engine/gpu/render/draw.h"
+@@ -71,2 +72,5 @@ void renutSetPresentationInterval(uint32_t interval);  // katamari_keys.cpp (pgr
+ extern std::atomic<uint64_t> g_banjo_game_frames;  // katamari_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
++namespace legomovie {
++void StreamWatch(uint8_t *base);  // cpu/legomovie_stream_watch.cpp
++}
+ 
+@@ -103,3 +107,4 @@ using namespace renut::gpu;
+ // Watch Dogs TU4 (XDK 2.0.21256.16384): GetCurrentThreadId is sub_82422188 (`lwz r11,256(r13); lwz r3,332(r11); blr`).
+-REX_IMPORT(__imp__sub_82422188, GuestGetCurrentThreadId, u32());
++// LEGO Movie's is sub_83137F98.
++REX_IMPORT(__imp__sub_83137F98, GuestGetCurrentThreadId, u32());
+ REX_IMPORT(__imp__RtlInitializeCriticalSection, RtlInitializeCriticalSection, void(u32));
+@@ -116,2 +121,3 @@ REXCVAR_DEFINE_INT32(renut_ring_sink_mb, 4, "Renut",
+ 
++#if defined(RENUT_WATCHDOGS)  // Watch Dogs' engine presets (its config objects at its addresses): not in LEGO Movie
+ REXCVAR_DEFINE_STRING(watchdogs_perf_preset, "off", "WatchDogs/Performance",
+@@ -134,2 +140,3 @@ REXCVAR_DEFINE_BOOL(watchdogs_trim_far_traffic, true, "WatchDogs/Performance",
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++#endif  // RENUT_WATCHDOGS
+ 
+@@ -183,3 +190,3 @@ constexpr u32 kDeviceTypeNoHardware = 2;
+ constexpr u32 kDeviceOffsetGlobalQword = 11008;
+-constexpr u32 kGlobalQwordVa = 0x84082700;
++constexpr u32 kGlobalQwordVa = title::kGlobalQword;
+ // Hardware-path fields: two critical sections, QueryPerformanceFrequency and
+@@ -191,3 +198,3 @@ constexpr u32 kDeviceOffsetTitleMinusOne = 23792;
+ // Import slot holding the address of the kernel's VdGlobalDevice variable (xboxkrnl:0x1be; 0x82000A64 is VdGlobalXamDevice).
+-constexpr u32 kVdGlobalDeviceImportSlot = 0x82000A68;
++constexpr u32 kVdGlobalDeviceImportSlot = title::kVdGlobalDeviceImportSlot;
+ // The device's gamma (+0x3C30 here: red, green, blue, 256 words each) for the display to pick up.
+@@ -225,2 +232,6 @@ u32 LoadGuestU32(u32 va) {
+ 
++// Watch Dogs' engine presets: they read and rewrite its CRenderConfig, CEngineConfig and traffic objects through
++// globals at 0x8411xxxx-0x8413xxxx. LEGO Movie's image ends at 0x838B0000, so the first Swap would read unmapped
++// guest memory; the code stays for a Watch Dogs build only.
++#if defined(RENUT_WATCHDOGS)
+ bool IsValidGuestPtrVa(u32 va) {
+@@ -1262,2 +1273,3 @@ void TryApplyWatchdogsRenderConfigPreset() {
+ }
++#endif  // RENUT_WATCHDOGS
+ 
+@@ -2127,3 +2139,6 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
+   }
++#if defined(RENUT_WATCHDOGS)
+   TryApplyWatchdogsRenderConfigPreset();
++#endif
++  legomovie::StreamWatch(::renut::gpu::detail::GuestVirtualBase());
+   renut::frame_stats::OnGameFrame();
+@@ -2536,2 +2551,18 @@ void D3D_CDevice_Uninitialize_hook(u32 device) {
+ 
++namespace renut::gpu {
++
++bool ReserveGuestMemoryEarly() {
++  if (!records::Init())
++    return false;
++  if (!g_ring_sink)
++    g_ring_sink = records::AllocPhysicalBlock(RingSinkSize());
++  if (!g_ring_data)
++    g_ring_data = records::AllocPhysicalBlock(kRingDataSize);
++  RGPU_INFO("Guest memory reserved before the game: record heap, ring sink {:08X}, ring data {:08X}", g_ring_sink,
++            g_ring_data);
++  return g_ring_sink && g_ring_data;
++}
++
++} // namespace renut::gpu
++
+ namespace renut::gpu::native {
+@@ -2593,5 +2624,5 @@ void SetFence(u32 device_va) {
+ 
+-REX_EXTERN(__imp__sub_824DDB60);  // Direct3D_CreateDevice, the original
+-REX_EXTERN(__imp__sub_824F0280);  // D3D::InitializePresentationParameters
+-REX_EXTERN(__imp__sub_824EF8B0);  // D3D::InitializeApiState
++REX_EXTERN(__imp__sub_8313E570);  // Direct3D_CreateDevice, the original
++REX_EXTERN(__imp__sub_83157BB8);  // D3D::InitializePresentationParameters
++REX_EXTERN(__imp__sub_831571E8);  // D3D::InitializeApiState
+ 
+@@ -2627,3 +2658,3 @@ void WatchDogsCreateDevice(PPCContext &ctx, uint8_t *base) {
+     ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-    __imp__sub_824DDB60(ctx, base);
++    __imp__sub_8313E570(ctx, base);
+   }
+@@ -2664,3 +2695,3 @@ void WatchDogsCreateDevice(PPCContext &ctx, uint8_t *base) {
+         ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-        __imp__sub_824F0280(ctx, base);
++        __imp__sub_83157BB8(ctx, base);
+       }
+@@ -2675,3 +2706,3 @@ void WatchDogsCreateDevice(PPCContext &ctx, uint8_t *base) {
+       ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-      __imp__sub_824EF8B0(ctx, base);
++      __imp__sub_831571E8(ctx, base);
+     }
+@@ -2683,3 +2714,5 @@ void WatchDogsCreateDevice(PPCContext &ctx, uint8_t *base) {
+   }
++#if defined(RENUT_WATCHDOGS)
+   TryApplyWatchdogsRenderConfigPreset();
++#endif
+   RGPU_INFO("Guest D3D device (type {}) created at {:#010x}", device_type, device_va);
+@@ -2696,16 +2729,20 @@ void WatchDogsSynchronizeToPresentationInterval_hook(u32 device_va, u32 /*immedi
+ 
+-WD_RENUT_HOOK_RAW(sub_824DDB60) {  // Direct3D_CreateDevice
++WD_RENUT_HOOK_RAW(sub_8313E570) {  // Direct3D_CreateDevice
+   WatchDogsCreateDevice(ctx, base);
+ }
+-WD_RENUT_HOOK(sub_824DCCA8, WatchDogsSynchronizeToPresentationInterval_hook);  // D3D_SynchronizeToPresentationInterval
+-WD_RENUT_HOOK(sub_8242AD28, KickOff_hook);                                     // D3D_CDevice_KickOff
+-WD_RENUT_HOOK(sub_824251A8, KickOffSegment_hook);                              // D3D_CDevice_KickOffSegment
+-WD_RENUT_HOOK(sub_82426050, BeginRingBig_hook);                                // D3D_CDevice_BeginRingBig
+-WD_RENUT_HOOK(sub_8242B888, RingBufferDeviceAllocate_hook);                    // D3D_RingBufferDeviceAllocate
+-WD_RENUT_HOOK(sub_8242C908, AllocateInlineData_hook);                          // D3D_CDevice_AllocateInlineData
+-WD_RENUT_HOOK(sub_824E0588, D3DDevice_SetRingBufferParameters_hook);           // D3DDevice_SetRingBufferParameters
+-WD_RENUT_HOOK(sub_82432F90, D3DDevice_Swap_hook);                              // D3DDevice_Swap
+-WD_RENUT_HOOK(sub_8242D8F0, BlockOnFence_hook);                                // D3D_CDevice_BlockOnFence
+-WD_RENUT_HOOK(sub_824DD378, CBlocker_Check_hook);                              // D3D_CBlocker_Check
+-WD_RENUT_HOOK(sub_824E0410, IsFencePending_hook);                              // D3DDevice_IsFencePending
++WD_RENUT_HOOK(sub_83143D20, WatchDogsSynchronizeToPresentationInterval_hook);  // D3D_SynchronizeToPresentationInterval
++WD_RENUT_HOOK(sub_8313FDF0, KickOff_hook);                                     // D3D_CDevice_KickOff
++WD_RENUT_HOOK(sub_8313F050, KickOffSegment_hook);                              // D3D_CDevice_KickOffSegment
++WD_RENUT_HOOK(sub_83140368, BeginRingBig_hook);                                // D3D_CDevice_BeginRingBig
++WD_RENUT_HOOK(sub_8313EF68, RingBufferDeviceAllocate_hook);                    // D3D_RingBufferDeviceAllocate
++WD_RENUT_HOOK(sub_8313EAC0, AllocateInlineData_hook);                          // D3D_CDevice_AllocateInlineData
++WD_RENUT_HOOK(sub_831404B0, D3DDevice_SetRingBufferParameters_hook);           // D3DDevice_SetRingBufferParameters
++WD_RENUT_HOOK(sub_831441E0, D3DDevice_Swap_hook);                              // D3DDevice_Swap
++WD_RENUT_HOOK(sub_8313ECF0, BlockOnFence_hook);                                // D3D_CDevice_BlockOnFence
++WD_RENUT_HOOK(sub_8313DD50, CBlocker_Check_hook);                              // D3D_CBlocker_Check
++WD_RENUT_HOOK(sub_83140270, IsFencePending_hook);                              // D3DDevice_IsFencePending
++// LEGO Movie: Watch Dogs' command buffer hooks (D3DDevice_Begin/End/RunCommandBuffer) and its game config hooks
++// (CConfig, traffic, civilians) have no match in LEGO Movie: the game does not link the command
++// buffer functions, and the rest is Watch Dogs code. RENUT_WATCHDOGS brings them back for a Watch Dogs build.
++#if defined(RENUT_WATCHDOGS)
+ WD_RENUT_HOOK_RAW(sub_82422D68) {  // D3DDevice_BeginCommandBuffer (r7 = pPersistTags, r8 = pTilingRects, r9 = TileCount)
+@@ -2759 +2796,2 @@ WD_RENUT_HOOK_RAW(sub_834D12B8) {  // CFakeTrafficManager settings load (trim di
+ }
++#endif  // RENUT_WATCHDOGS
+diff --git a/app/src/renut_engine/gpu/d3d/hooks/draw.cpp b/app/src/renut_engine/gpu/d3d/hooks/draw.cpp
+index 2aa4ff4bec4c391416a24604d5f79bb0010f6f98..3e4ed2f1779dd56f75d549bd441d97b952d9fed1 100644
+--- a/app/src/renut_engine/gpu/d3d/hooks/draw.cpp
++++ b/app/src/renut_engine/gpu/d3d/hooks/draw.cpp
+@@ -32,2 +32,3 @@
+ #include "renut_engine/gpu/d3d/d3d_native.h"
++#include "renut_engine/gpu/d3d/title_addresses.h"
+ #include "renut_engine/gpu/render/draw.h"
+@@ -68,3 +69,3 @@ constexpr u32 kE_OUTOFMEMORY = 0x8007000Eu;
+ // the whole surface.
+-constexpr u32 kFullViewport = 0x82000C84;  // Watch Dogs TU4 {0, 0, 65535, 65535, 0.0f, 1.0f} (sub_824E8FC0/sub_824E9560)
++constexpr u32 kFullViewport = title::kFullViewport;  // read by BeginTiling and EndTiling (sub_8314CCF0, sub_8314D060)
+ // D3DRS_HIZWRITEENABLE's index in the render state table.
+@@ -373,3 +374,3 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
+ // katamari-nx (2026-10-30): XDK 2.0.5632's BeginTiling keeps the full public form, BeginTiling(Flags, Count,
+-// pTileRects, pClearColor, ClearZ, ClearStencil) (sub_824EFBC8: r4 Flags, r5 Count, r6 rects, r7 colour, f1 Z,
++// pTileRects, pClearColor, ClearZ, ClearStencil) (sub_83157500: r4 Flags, r5 Count, r6 rects, r7 colour, f1 Z,
+ // r9 stencil). It clears with ClearZ / ClearStencil and keeps them at +0x3390 / +0x3394 for EndTiling (stfs f31 /
+@@ -684,12 +685,14 @@ void WdEndVertices_hook(u32 device) {
+ 
+-WD_RENUT_HOOK_RAW(sub_82426BB8) {
++WD_RENUT_HOOK_RAW(sub_831543D8) {
+   D3DDevice_DrawVertices_hook(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_82425BD8) {
++WD_RENUT_HOOK_RAW(sub_831547F0) {
+   D3DDevice_DrawIndexedVertices_hook(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824E8810) {
++WD_RENUT_HOOK_RAW(sub_83153F18) {
+   ctx.r3.u64 = D3DDevice_BeginVertices_hook(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824E8800) {
++// LEGO Movie: D3DDevice_EndVertices is sub_83153F08, right before
++// BeginVertices as in Watch Dogs (sub_824E8800).
++WD_RENUT_HOOK_RAW(sub_83153F08) {
+   WdEndVertices_hook(ctx.r3.u32);
+@@ -698,3 +701,3 @@ WD_RENUT_HOOK_RAW(sub_824E8800) {
+ // void D3DDevice_ClearF(...) [sub_824CBA60]: Z in f1 (r7's slot), Stencil in r8.
+-WD_RENUT_HOOK_RAW(sub_824DB960) {
++WD_RENUT_HOOK_RAW(sub_8314C1E8) {
+   const u32 device = ctx.r3.u32, flags = ctx.r4.u32, rect_va = ctx.r5.u32, color_va = ctx.r6.u32;
+@@ -707,3 +710,3 @@ WD_RENUT_HOOK_RAW(sub_824DB960) {
+   ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-  __imp__sub_824DB960(ctx, base);
++  __imp__sub_8314C1E8(ctx, base);
+ }
+@@ -711,3 +714,3 @@ WD_RENUT_HOOK_RAW(sub_824DB960) {
+ // void D3DDevice_Resolve(...) [sub_824D38A8]: ClearZ in f1, ClearStencil at +92, pParameters at +100.
+-WD_RENUT_HOOK_RAW(sub_824E37A8) {
++WD_RENUT_HOOK_RAW(sub_8314F0A0) {
+   const u32 device = ctx.r3.u32, flags = ctx.r4.u32, rect_va = ctx.r5.u32, dest_texture = ctx.r6.u32;
+@@ -726,6 +729,6 @@ WD_RENUT_HOOK_RAW(sub_824E37A8) {
+   ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-  __imp__sub_824E37A8(ctx, base);
++  __imp__sub_8314F0A0(ctx, base);
+ }
+ 
+-WD_RENUT_HOOK_RAW(sub_824E8FC0) {  // D3DDevice_BeginTiling
++WD_RENUT_HOOK_RAW(sub_8314CCF0) {  // D3DDevice_BeginTiling
+   BeginTilingImpl(ctx.r3.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r4.u32, float(ctx.f1.f64),
+@@ -733,3 +736,3 @@ WD_RENUT_HOOK_RAW(sub_824E8FC0) {  // D3DDevice_BeginTiling
+ }
+-WD_RENUT_HOOK_RAW(sub_824E9560) {  // D3DDevice_EndTiling
++WD_RENUT_HOOK_RAW(sub_8314D060) {  // D3DDevice_EndTiling
+   ctx.r3.u64 = EndTilingImpl(ctx.r3.u32, true, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32,
+diff --git a/app/src/renut_engine/gpu/d3d/hooks/resource.cpp b/app/src/renut_engine/gpu/d3d/hooks/resource.cpp
+index 81c914147f345a501b23a1d8c7a38f2bb64f9705..6c1d8748bffdfd25d835be2c8ba61a8ffdd0abcc 100644
+--- a/app/src/renut_engine/gpu/d3d/hooks/resource.cpp
++++ b/app/src/renut_engine/gpu/d3d/hooks/resource.cpp
+@@ -45,2 +45,3 @@
+ #include "renut_engine/gpu/d3d/d3d_native.h"
++#include "renut_engine/gpu/d3d/title_addresses.h"
+ #include "renut_engine/gpu/guest/guest_memory.h"
+@@ -194,3 +195,3 @@ void FreePhysical(u32 va) {
+ // pixel in the low byte, flags in the high one.
+-constexpr u32 kFormatTable = 0x8200C7D0;  // Watch Dogs TU4 format table
++constexpr u32 kFormatTable = title::kFormatTable;
+ 
+@@ -1825,3 +1826,3 @@ u32 AddRefResource(u32 resource) {
+ // Watch Dogs TU4 (XDK 2.0.21256.16384): D3DResource_Destroy releases host resource tracking.
+-WD_RENUT_HOOK_RAW(sub_82424BF8) {  // D3DResource_Destroy
++WD_RENUT_HOOK_RAW(sub_831534C8) {  // D3DResource_Destroy
+   const u32 resource = ctx.r3.u32;
+@@ -1836,3 +1837,10 @@ WD_RENUT_HOOK_RAW(sub_82424BF8) {  // D3DResource_Destroy
+   ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-  __imp__sub_82424BF8(ctx, base);
++  __imp__sub_831534C8(ctx, base);
++}
++
++// LEGO Movie (not Direct3D's): void MoveHeapBlock(void *dst, const void *src, u32 size). The physical heap's
++// defragmenter copies a block with memory export draws (vertex shader A58EBA123EFB541C, 64 bytes a point), from its end
++// when the ranges overlap. Moved in queue order by the render thread instead (QueueGuestMemoryMove says why).
++WD_RENUT_HOOK_RAW(sub_8261D340) {
++  QueueGuestMemoryMove(ctx.r3.u32, ctx.r4.u32, (ctx.r5.u32 + 63u) & ~63u);
+ }
+diff --git a/app/src/renut_engine/gpu/d3d/hooks/shader.cpp b/app/src/renut_engine/gpu/d3d/hooks/shader.cpp
+index 1c97a100ef8bba471790ac109fda5e4027ef3cb9..8d86a6fbfa3a42a4c545db9aaaef0a3a9d590fab 100644
+--- a/app/src/renut_engine/gpu/d3d/hooks/shader.cpp
++++ b/app/src/renut_engine/gpu/d3d/hooks/shader.cpp
+@@ -1196,3 +1196,3 @@ void RegisterGuestDeclaration(u32 declaration_va, const GuestVertexElement *elem
+ // void XGRegisterVertexShader(D3DVertexShader*, void *pPhysicalPart) [sub_824D74A8]
+-WD_RENUT_HOOK_RAW(sub_824E73A8) {
++WD_RENUT_HOOK_RAW(sub_83147E90) {
+   const u32 shader = ctx.r3.u32, physical = ctx.r4.u32;
+@@ -1200,3 +1200,3 @@ WD_RENUT_HOOK_RAW(sub_824E73A8) {
+     ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-    __imp__sub_824E73A8(ctx, base);
++    __imp__sub_83147E90(ctx, base);
+   }
+@@ -1206,3 +1206,3 @@ WD_RENUT_HOOK_RAW(sub_824E73A8) {
+ // void XGRegisterPixelShader(D3DPixelShader*, void *pPhysicalPart) [sub_824D6FB0]
+-WD_RENUT_HOOK_RAW(sub_824E6EB0) {
++WD_RENUT_HOOK_RAW(sub_83147440) {
+   const u32 shader = ctx.r3.u32, physical = ctx.r4.u32;
+@@ -1210,3 +1210,3 @@ WD_RENUT_HOOK_RAW(sub_824E6EB0) {
+     ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-    __imp__sub_824E6EB0(ctx, base);
++    __imp__sub_83147440(ctx, base);
+   }
+@@ -1216,3 +1216,3 @@ WD_RENUT_HOOK_RAW(sub_824E6EB0) {
+ // D3DVertexDeclaration *D3DDevice_CreateVertexDeclaration(const D3DVERTEXELEMENT9*) [sub_824D7168]
+-WD_RENUT_HOOK_RAW(sub_824E7068) {
++WD_RENUT_HOOK_RAW(sub_831479A0) {
+   const u32 elements_va = ctx.r3.u32;
+@@ -1220,3 +1220,3 @@ WD_RENUT_HOOK_RAW(sub_824E7068) {
+     ::banjo::renut_gpu::PreservedNonVolatiles keep(ctx);
+-    __imp__sub_824E7068(ctx, base);
++    __imp__sub_831479A0(ctx, base);
+   }
+@@ -1227,2 +1227,4 @@ WD_RENUT_HOOK_RAW(sub_824E7068) {
+ 
++// LEGO Movie does not link D3DVertexShader_Bind (no function of its image has this shape): Watch Dogs only.
++#if defined(RENUT_WATCHDOGS)
+ // void D3DVertexShader_Bind(D3DVertexShader *pShader, DWORD Flags,
+@@ -1270 +1272,2 @@ WD_RENUT_HOOK_RAW(sub_824E1AA8) {
+ }
++#endif  // RENUT_WATCHDOGS
+diff --git a/app/src/renut_engine/gpu/d3d/hooks/state.cpp b/app/src/renut_engine/gpu/d3d/hooks/state.cpp
+index 1e90fe58d481944d8ba73f848cea77f1d84274dd..1be2ea9c78a32954518bfc0f1f8b36074ddea6b1 100644
+--- a/app/src/renut_engine/gpu/d3d/hooks/state.cpp
++++ b/app/src/renut_engine/gpu/d3d/hooks/state.cpp
+@@ -1085,3 +1085,3 @@ void WdSetPixelShader_hook(u32 device_va, u32 shader_va) {
+ // void D3DDevice_SetVertexShaderConstantF(D3DDevice*, UINT, const float*, UINT, UINT64) [sub_824D6C40]
+-WD_RENUT_HOOK_RAW(sub_824E6B40) {
++WD_RENUT_HOOK_RAW(sub_831470D0) {
+   SetWdShaderConstantF(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u64, false);
+@@ -1090,3 +1090,3 @@ WD_RENUT_HOOK_RAW(sub_824E6B40) {
+ // void D3DDevice_SetPixelShaderConstantF(D3DDevice*, UINT, const float*, UINT, UINT64) [sub_824D6D18]
+-WD_RENUT_HOOK_RAW(sub_824E6C18) {
++WD_RENUT_HOOK_RAW(sub_831471A8) {
+   SetWdShaderConstantF(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u64, true);
+@@ -1094,23 +1094,24 @@ WD_RENUT_HOOK_RAW(sub_824E6C18) {
+ 
+-WD_RENUT_HOOK_RAW(sub_82422C10) {
++WD_RENUT_HOOK_RAW(sub_8314A918) {
+   native::SetIndices(native::DeviceAt(ctx.r3.u32), ctx.r4.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824245B8) {
++WD_RENUT_HOOK_RAW(sub_8314A770) {
+   D3DDevice_SetStreamSource_hook(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_82433D18) {
++WD_RENUT_HOOK_RAW(sub_83147478) {
+   WdSetPixelShader_hook(ctx.r3.u32, ctx.r4.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824337F0) {
++WD_RENUT_HOOK_RAW(sub_83147680) {
+   WdSetVertexShader_hook(ctx.r3.u32, ctx.r4.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824247E8) {
++WD_RENUT_HOOK_RAW(sub_831466A8) {
+   WdSetTexture_hook(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824220F8) {
++WD_RENUT_HOOK_RAW(sub_83147898) {
+   native::SetVertexDeclaration(native::DeviceAt(ctx.r3.u32), ctx.r4.u32);
+ }
+-WD_RENUT_HOOK_RAW(sub_824336F8) {
++WD_RENUT_HOOK_RAW(sub_8314AC28) {
+   native::SetPredication(native::DeviceAt(ctx.r3.u32), ctx.r4.u32);
+ }
++#if defined(RENUT_WATCHDOGS)  // LEGO Movie links no command buffer functions
+ WD_RENUT_HOOK_RAW(sub_824F3598) {
+@@ -1118,2 +1119,3 @@ WD_RENUT_HOOK_RAW(sub_824F3598) {
+ }
++#endif
+ 
+@@ -1125,116 +1127,116 @@ WD_RENUT_HOOK_RAW(sub_824F3598) {
+ 
+-// Watch Dogs TU4 render state setters (0x84082708, indices 10-100).
+-WD_RENUT_HOOK_RS(sub_824220A0, 10);
+-WD_RENUT_HOOK_RS(sub_82433A30, 11);
+-WD_RENUT_HOOK_RS(sub_824220D8, 12);
+-WD_RENUT_HOOK_RS(sub_82433BF8, 13);
+-WD_RENUT_HOOK_RS(sub_8242B248, 14);
+-WD_RENUT_HOOK_RS(sub_824E3828, 15);
+-WD_RENUT_HOOK_RS(sub_824E3BB8, 16);
+-WD_RENUT_HOOK_RS(sub_824E3C88, 17);
+-WD_RENUT_HOOK_RS(sub_824E3948, 18);
+-WD_RENUT_HOOK_RS(sub_824E39D8, 19);
+-WD_RENUT_HOOK_RS(sub_824E38B8, 20);
+-WD_RENUT_HOOK_RS(sub_824E3AD8, 21);
+-WD_RENUT_HOOK_RS(sub_824E3B48, 22);
+-WD_RENUT_HOOK_RS(sub_824E3A68, 23);
+-WD_RENUT_HOOK_RS(sub_82421E08, 24);
+-WD_RENUT_HOOK_RS(sub_82433CE0, 25);
+-WD_RENUT_HOOK_RS(sub_82421DE8, 26);
+-WD_RENUT_HOOK_RS(sub_8242ABA8, 27);
+-WD_RENUT_HOOK_RS(sub_8242AB60, 28);
+-WD_RENUT_HOOK_RS(sub_82433A98, 29);
+-WD_RENUT_HOOK_RS(sub_82433A58, 30);
+-WD_RENUT_HOOK_RS(sub_8242AB88, 31);
+-WD_RENUT_HOOK_RS(sub_82422068, 32);
+-WD_RENUT_HOOK_RS(sub_82425918, 33);
+-WD_RENUT_HOOK_RS(sub_82433A80, 34);
+-WD_RENUT_HOOK_RS(sub_82422088, 35);
+-WD_RENUT_HOOK_RS(sub_82421E30, 36);
+-WD_RENUT_HOOK_RS(sub_82421E70, 37);
+-WD_RENUT_HOOK_RS(sub_8242ABE0, 38);
+-WD_RENUT_HOOK_RS(sub_82433CA0, 39);
+-WD_RENUT_HOOK_RS(sub_8242A608, 40);
+-WD_RENUT_HOOK_RS(sub_82421E58, 41);
+-WD_RENUT_HOOK_RS(sub_82433C88, 42);
+-WD_RENUT_HOOK_RS(sub_824E3F50, 43);
+-WD_RENUT_HOOK_RS(sub_824E4060, 44);
+-WD_RENUT_HOOK_RS(sub_824E40B8, 45);
+-WD_RENUT_HOOK_RS(sub_824E4050, 46);
+-WD_RENUT_HOOK_RS(sub_824E4108, 47);
+-WD_RENUT_HOOK_RS(sub_824E3FE0, 48);
+-WD_RENUT_HOOK_RS(sub_824E4010, 49);
+-WD_RENUT_HOOK_RS(sub_824E5508, 50);
+-WD_RENUT_HOOK_RS(sub_8242C290, 51);
+-WD_RENUT_HOOK_RS(sub_8242C358, 52);
+-WD_RENUT_HOOK_RS(sub_82433C50, 53);
+-WD_RENUT_HOOK_RS(sub_82421E98, 54);
+-WD_RENUT_HOOK_RS(sub_82433C18, 55);
+-WD_RENUT_HOOK_RS(sub_82421ED0, 56);
+-WD_RENUT_HOOK_RS(sub_824E4598, 57);
+-WD_RENUT_HOOK_RS(sub_824E4528, 58);
+-WD_RENUT_HOOK_RS(sub_824E4560, 59);
+-WD_RENUT_HOOK_RS(sub_824E4158, 60);
+-WD_RENUT_HOOK_RS(sub_824E4178, 61);
+-WD_RENUT_HOOK_RS(sub_824E41A0, 62);
+-WD_RENUT_HOOK_RS(sub_824E41C8, 63);
+-WD_RENUT_HOOK_RS(sub_824E41F0, 64);
+-WD_RENUT_HOOK_RS(sub_824E4218, 65);
+-WD_RENUT_HOOK_RS(sub_824E4240, 66);
+-WD_RENUT_HOOK_RS(sub_824E4268, 67);
+-WD_RENUT_HOOK_RS(sub_824E4288, 68);
+-WD_RENUT_HOOK_RS(sub_824E42A8, 69);
+-WD_RENUT_HOOK_RS(sub_824E42D0, 70);
+-WD_RENUT_HOOK_RS(sub_824E42F8, 71);
+-WD_RENUT_HOOK_RS(sub_824E4320, 72);
+-WD_RENUT_HOOK_RS(sub_824E4348, 73);
+-WD_RENUT_HOOK_RS(sub_824E4370, 74);
+-WD_RENUT_HOOK_RS(sub_824E4398, 75);
+-WD_RENUT_HOOK_RS(sub_824E44B8, 76);
+-WD_RENUT_HOOK_RS(sub_82421F08, 77);
+-WD_RENUT_HOOK_RS(sub_82433B68, 78);
+-WD_RENUT_HOOK_RS(sub_82421F98, 79);
+-WD_RENUT_HOOK_RS(sub_82433AD8, 80);
+-WD_RENUT_HOOK_RS(sub_824E45D0, 81);
+-WD_RENUT_HOOK_RS(sub_824E4608, 82);
+-WD_RENUT_HOOK_RS(sub_824E4638, 83);
+-WD_RENUT_HOOK_RS(sub_82433CC0, 84);
+-WD_RENUT_HOOK_RS(sub_824E4670, 85);
+-WD_RENUT_HOOK_RS(sub_824E4698, 86);
+-WD_RENUT_HOOK_RS(sub_824E46C8, 87);
+-WD_RENUT_HOOK_RS(sub_824E46F8, 88);
+-WD_RENUT_HOOK_RS(sub_824E4720, 89);
+-WD_RENUT_HOOK_RS(sub_82422028, 90);
+-WD_RENUT_HOOK_RS(sub_82422048, 91);
+-WD_RENUT_HOOK_RS(sub_8242C338, 92);
+-WD_RENUT_HOOK_RS(sub_82433AC0, 93);
+-WD_RENUT_HOOK_RS(sub_824E4820, 94);
+-WD_RENUT_HOOK_RS(sub_824E4830, 95);
+-WD_RENUT_HOOK_RS(sub_824E4750, 96);
+-WD_RENUT_HOOK_RS(sub_824E4780, 97);
+-WD_RENUT_HOOK_RS(sub_824E3D88, 98);
+-WD_RENUT_HOOK_RS(sub_824E3DC0, 99);
+-WD_RENUT_HOOK_RS(sub_824E3E30, 100);
+-
+-// Watch Dogs TU4 sampler state setters (0x84082BC8, indices 0-19).
+-WD_RENUT_HOOK_SS(sub_824E4FC8, 0);
+-WD_RENUT_HOOK_SS(sub_824E5018, 1);
+-WD_RENUT_HOOK_SS(sub_824E5068, 2);
+-WD_RENUT_HOOK_SS(sub_824E4F58, 3);
+-WD_RENUT_HOOK_SS(sub_824E49F8, 4);
+-WD_RENUT_HOOK_SS(sub_824E4850, 5);
+-WD_RENUT_HOOK_SS(sub_824E4B98, 6);
+-WD_RENUT_HOOK_SS(sub_824E4DB8, 7);
+-WD_RENUT_HOOK_SS(sub_824E4E58, 8);
+-WD_RENUT_HOOK_SS(sub_824E4C98, 9);
+-WD_RENUT_HOOK_SS(sub_824E4AF8, 10);
+-WD_RENUT_HOOK_SS(sub_824E4950, 11);
+-WD_RENUT_HOOK_SS(sub_824E4BF0, 12);
+-WD_RENUT_HOOK_SS(sub_824E4ED8, 13);
+-WD_RENUT_HOOK_SS(sub_824E50B8, 14);
+-WD_RENUT_HOOK_SS(sub_824E4D10, 15);
+-WD_RENUT_HOOK_SS(sub_824E5110, 16);
+-WD_RENUT_HOOK_SS(sub_824E5168, 17);
+-WD_RENUT_HOOK_SS(sub_824E51C0, 18);
+-WD_RENUT_HOOK_SS(sub_824E5218, 19);
++// Render state setters: title::kRenderStateTable's, indices 10-100 (all checked against the table in the image).
++WD_RENUT_HOOK_RS(sub_83148AD8, 10);
++WD_RENUT_HOOK_RS(sub_83148B48, 11);
++WD_RENUT_HOOK_RS(sub_83148B18, 12);
++WD_RENUT_HOOK_RS(sub_831483E0, 13);
++WD_RENUT_HOOK_RS(sub_831483B0, 14);
++WD_RENUT_HOOK_RS(sub_83148448, 15);
++WD_RENUT_HOOK_RS(sub_831487D8, 16);
++WD_RENUT_HOOK_RS(sub_83148900, 17);
++WD_RENUT_HOOK_RS(sub_83148568, 18);
++WD_RENUT_HOOK_RS(sub_831485F8, 19);
++WD_RENUT_HOOK_RS(sub_831484D8, 20);
++WD_RENUT_HOOK_RS(sub_831486F8, 21);
++WD_RENUT_HOOK_RS(sub_83148768, 22);
++WD_RENUT_HOOK_RS(sub_83148688, 23);
++WD_RENUT_HOOK_RS(sub_83148410, 24);
++WD_RENUT_HOOK_RS(sub_83148870, 25);
++WD_RENUT_HOOK_RS(sub_831488D0, 26);
++WD_RENUT_HOOK_RS(sub_83148B80, 27);
++WD_RENUT_HOOK_RS(sub_83148BC0, 28);
++WD_RENUT_HOOK_RS(sub_83148C28, 29);
++WD_RENUT_HOOK_RS(sub_83148C60, 30);
++WD_RENUT_HOOK_RS(sub_83148C98, 31);
++WD_RENUT_HOOK_RS(sub_83148BF8, 32);
++WD_RENUT_HOOK_RS(sub_83148D98, 33);
++WD_RENUT_HOOK_RS(sub_83148DB8, 34);
++WD_RENUT_HOOK_RS(sub_83148DD8, 35);
++WD_RENUT_HOOK_RS(sub_83148CF8, 36);
++WD_RENUT_HOOK_RS(sub_83148D30, 37);
++WD_RENUT_HOOK_RS(sub_83148D68, 38);
++WD_RENUT_HOOK_RS(sub_83148CC8, 39);
++WD_RENUT_HOOK_RS(sub_83148DF8, 40);
++WD_RENUT_HOOK_RS(sub_83148E18, 41);
++WD_RENUT_HOOK_RS(sub_83148E38, 42);
++WD_RENUT_HOOK_RS(sub_83148E58, 43);
++WD_RENUT_HOOK_RS(sub_83149188, 44);
++WD_RENUT_HOOK_RS(sub_831491E0, 45);
++WD_RENUT_HOOK_RS(sub_83149178, 46);
++WD_RENUT_HOOK_RS(sub_83149230, 47);
++WD_RENUT_HOOK_RS(sub_83149028, 48);
++WD_RENUT_HOOK_RS(sub_83149058, 49);
++WD_RENUT_HOOK_RS(sub_8314AF78, 50);
++WD_RENUT_HOOK_RS(sub_83148EB8, 51);
++WD_RENUT_HOOK_RS(sub_83148F80, 52);
++WD_RENUT_HOOK_RS(sub_83149078, 53);
++WD_RENUT_HOOK_RS(sub_831490B8, 54);
++WD_RENUT_HOOK_RS(sub_831490F8, 55);
++WD_RENUT_HOOK_RS(sub_83149138, 56);
++WD_RENUT_HOOK_RS(sub_83149900, 57);
++WD_RENUT_HOOK_RS(sub_83149890, 58);
++WD_RENUT_HOOK_RS(sub_831498C8, 59);
++WD_RENUT_HOOK_RS(sub_83149280, 60);
++WD_RENUT_HOOK_RS(sub_831492A0, 61);
++WD_RENUT_HOOK_RS(sub_831492C8, 62);
++WD_RENUT_HOOK_RS(sub_831492F0, 63);
++WD_RENUT_HOOK_RS(sub_83149318, 64);
++WD_RENUT_HOOK_RS(sub_83149340, 65);
++WD_RENUT_HOOK_RS(sub_83149368, 66);
++WD_RENUT_HOOK_RS(sub_83149390, 67);
++WD_RENUT_HOOK_RS(sub_831493B0, 68);
++WD_RENUT_HOOK_RS(sub_831493D0, 69);
++WD_RENUT_HOOK_RS(sub_831493F8, 70);
++WD_RENUT_HOOK_RS(sub_83149420, 71);
++WD_RENUT_HOOK_RS(sub_83149448, 72);
++WD_RENUT_HOOK_RS(sub_83149470, 73);
++WD_RENUT_HOOK_RS(sub_83149498, 74);
++WD_RENUT_HOOK_RS(sub_831494C0, 75);
++WD_RENUT_HOOK_RS(sub_831495E0, 76);
++WD_RENUT_HOOK_RS(sub_83149630, 77);
++WD_RENUT_HOOK_RS(sub_831496C8, 78);
++WD_RENUT_HOOK_RS(sub_83149760, 79);
++WD_RENUT_HOOK_RS(sub_831497F8, 80);
++WD_RENUT_HOOK_RS(sub_83149938, 81);
++WD_RENUT_HOOK_RS(sub_83149970, 82);
++WD_RENUT_HOOK_RS(sub_831499A0, 83);
++WD_RENUT_HOOK_RS(sub_831499C8, 84);
++WD_RENUT_HOOK_RS(sub_831499F8, 85);
++WD_RENUT_HOOK_RS(sub_83149A20, 86);
++WD_RENUT_HOOK_RS(sub_83149A50, 87);
++WD_RENUT_HOOK_RS(sub_83149A80, 88);
++WD_RENUT_HOOK_RS(sub_83149AA8, 89);
++WD_RENUT_HOOK_RS(sub_83149B70, 90);
++WD_RENUT_HOOK_RS(sub_83149BA0, 91);
++WD_RENUT_HOOK_RS(sub_83149BD0, 92);
++WD_RENUT_HOOK_RS(sub_83149C00, 93);
++WD_RENUT_HOOK_RS(sub_83149C20, 94);
++WD_RENUT_HOOK_RS(sub_83149C30, 95);
++WD_RENUT_HOOK_RS(sub_83149AD8, 96);
++WD_RENUT_HOOK_RS(sub_83149B08, 97);
++WD_RENUT_HOOK_RS(sub_83148A00, 98);
++WD_RENUT_HOOK_RS(sub_83148A38, 99);
++WD_RENUT_HOOK_RS(sub_83148AA8, 100);
++
++// Sampler state setters: title::kSamplerStateTable's, indices 0-19.
++WD_RENUT_HOOK_SS(sub_8314A3C8, 0);
++WD_RENUT_HOOK_SS(sub_8314A418, 1);
++WD_RENUT_HOOK_SS(sub_8314A468, 2);
++WD_RENUT_HOOK_SS(sub_8314A358, 3);
++WD_RENUT_HOOK_SS(sub_83149DF8, 4);
++WD_RENUT_HOOK_SS(sub_83149C50, 5);
++WD_RENUT_HOOK_SS(sub_83149F98, 6);
++WD_RENUT_HOOK_SS(sub_8314A1B8, 7);
++WD_RENUT_HOOK_SS(sub_8314A258, 8);
++WD_RENUT_HOOK_SS(sub_8314A098, 9);
++WD_RENUT_HOOK_SS(sub_83149EF8, 10);
++WD_RENUT_HOOK_SS(sub_83149D50, 11);
++WD_RENUT_HOOK_SS(sub_83149FF0, 12);
++WD_RENUT_HOOK_SS(sub_8314A2D8, 13);
++WD_RENUT_HOOK_SS(sub_8314A4B8, 14);
++WD_RENUT_HOOK_SS(sub_8314A110, 15);
++WD_RENUT_HOOK_SS(sub_8314A510, 16);
++WD_RENUT_HOOK_SS(sub_8314A568, 17);
++WD_RENUT_HOOK_SS(sub_8314A5C0, 18);
++WD_RENUT_HOOK_SS(sub_8314A618, 19);
+ 
+@@ -1243,3 +1245,3 @@ WD_RENUT_HOOK_SS(sub_824E5218, 19);
+ 
+-// Occlusion query hooks (Watch Dogs TU4: Issue sub_824F7C30, GetData sub_824F7EE0).
++// Occlusion query hooks (Watch Dogs TU4: Issue sub_83141538, GetData sub_831417E8).
+ #define WD_D3DQUERY_GETDATA_HOOK(subroutine)                                                                      \
+@@ -1261,3 +1263,3 @@ WD_RENUT_HOOK_SS(sub_824E5218, 19);
+ 
+-WD_D3DQUERY_GETDATA_HOOK(sub_824F7EE0);
+-WD_D3DQUERY_ISSUE_HOOK(sub_824F7C30);
++WD_D3DQUERY_GETDATA_HOOK(sub_831417E8);
++WD_D3DQUERY_ISSUE_HOOK(sub_83141538);
+diff --git a/app/src/renut_engine/gpu/gpu.cmake b/app/src/renut_engine/gpu/gpu.cmake
+index ea44283033e47045b69a652416f25d0dbf48f3f2..ac3f1576d2ccc4e9db35b43bd7676ec8567b0235 100644
+--- a/app/src/renut_engine/gpu/gpu.cmake
++++ b/app/src/renut_engine/gpu/gpu.cmake
+@@ -74,2 +74,7 @@ else()
+     set(RENUT_DXC env "LD_LIBRARY_PATH=${RENUT_XENOS_RECOMP_DIR}/thirdparty/dxc-bin/lib/x64" "${RENUT_DXC_BIN_DIR}/dxc-linux")
++    # legomovie-renut: the vendored Linux binary is not in the tree; the host's own dxc (Arch directx-shader-compiler).
++    find_program(RENUT_HOST_DXC dxc)
++    if(NOT EXISTS "${RENUT_DXC_BIN_DIR}/dxc-linux" AND RENUT_HOST_DXC)
++        set(RENUT_DXC "${RENUT_HOST_DXC}")
++    endif()
+ endif()
+diff --git a/app/src/renut_engine/gpu/overlay/app_integration.h b/app/src/renut_engine/gpu/overlay/app_integration.h
+index 2bb76d2d554fac448d470593555e4232f3002d72..efabace712e0d7037bd7a630584ad1b02bb4368f 100644
+--- a/app/src/renut_engine/gpu/overlay/app_integration.h
++++ b/app/src/renut_engine/gpu/overlay/app_integration.h
+@@ -34,2 +34,9 @@ bool StartRenderer(rex::ui::WindowedAppContext &app_context,
+ 
++// OnPostSetup (legomovie-renut): reserves the guest physical memory the renderer needs (record heap, ring sink, ring
++// data) before the game's code runs. LEGO Movie takes 352 MB, asks how much physical memory is left and takes all of
++// that but 18 MB (sub_824FED10), so nothing large is left by the time it creates its device: with the default sizes
++// (64 + 4 + 1 MB) CreateDevice failed with E_OUTOFMEMORY. What is reserved here comes out of the game's second pool, so
++// it has to stay small: legomovie_switch_defaults.toml sets 1 + 1 MB.
++bool ReserveGuestMemoryEarly();
++
+ // OnWindowPixelSizeChanged.
+diff --git a/app/src/renut_engine/gpu/render/draw.cpp b/app/src/renut_engine/gpu/render/draw.cpp
+index f9e3f6026cb304c080d428b265dc62a710b14a02..e94617319677e9ba5da221d01a691403afceae0c 100644
+--- a/app/src/renut_engine/gpu/render/draw.cpp
++++ b/app/src/renut_engine/gpu/render/draw.cpp
+@@ -46,2 +46,3 @@ extern "C" char *fake_heap_end;  // libnx: the end of the malloc heap
+ 
++#include "renut_engine/gpu/backend/render_thread.h"
+ #include "renut_engine/gpu/backend/backend.h"
+@@ -2976,2 +2977,71 @@ static void SsasrAliasedColorWinsLocked(const Targets &targets, u32 color_count,
+ 
++// The LEGO Movie's full-screen passes over a 1280x720 target: one triangle, its corners in clip space in the stream
++// (verified GLSL). kLegoFullScreenVs gives the stream's x, y, z, w; the two others its x and y, c93.z and 1.
++constexpr uint64_t kLegoFullScreenVs = 0x27267840E98394A7ull;
++constexpr uint64_t kLegoCompositeVs = 0xDEBFE4EB3903EC27ull, kLegoPauseCompositeVs = 0xB25FB2D8B0E2DBC6ull;
++inline bool IsLegoFullScreenVs(uint64_t hash) {
++  return hash == kLegoFullScreenVs || hash == kLegoCompositeVs || hash == kLegoPauseCompositeVs;
++}
++REXCVAR_DEFINE_BOOL(legomovie_fullscreen_covers, true, "LEGO Movie",
++                    "A full-screen pass of the game that provably writes every pixel of its target takes nothing over from "
++                    "other views of the same EDRAM first (asura_renut_view_sync_32bpp carried the picture into it twice a "
++                    "frame, to be drawn over). false: carried, as before")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++bool LegoFullScreenVsOn() {
++  static const bool on = REXCVAR_GET(legomovie_fullscreen_covers);
++  return on;
++}
++// The LEGO Movie's interface at the display's own size while its 3D image is drawn with fewer lines. The game's last pass
++// over the whole picture is this pixel shader (its edge smoothing), then it draws the moving objects' blur over it, then
++// clears depth and stencil for the interface's 3D parts: at that clear the 3D image is done. It is scaled up there
++// (render/ui_scale.cpp), and the rest of the frame draws at the display's size.
++constexpr uint64_t kLegoLastScenePs = 0x3D968D5C08956B8Full;
++REXCVAR_DEFINE_BOOL(legomovie_ui_full_size, true, "LEGO Movie",
++                    "With the 3D image at fewer lines than the display (banjo_renut_render_height_*, dynamic resolution), "
++                    "the interface and its text are drawn at the display's size: the 3D image is scaled up at the game's "
++                    "depth clear before them. false: the whole frame at the lower size")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++bool LegoUiFullSizeOn() {
++  static const bool on = REXCVAR_GET(legomovie_ui_full_size);
++  return on;
++}
++const HostSurface *g_lego_scene_target = nullptr;  // drawn by that pass in frame g_lego_scene_frame
++uint64_t g_lego_scene_frame = 0;
++
++// legomovie: The LEGO Movie keeps a level's meshes in one vertex pool, and each mesh's stream runs from the mesh to the
++// pool's end. A few pages of the pool are written every frame, so every stream counted as written lately, and the still
++// meshes' vertices were converted again at every draw: 24 MB a frame in the first level on the console, half a core.
++REXCVAR_DEFINE_BOOL(legomovie_ranges_of_written_buffers, true, "LEGO Movie",
++                    "A draw of part of a vertex buffer that was written lately keeps a converted copy of its own vertices "
++                    "when those hold still (proven by the store cards or their hash, as any kept range). false: converted "
++                    "again at every draw, as before")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++bool LegoRangesOfWrittenBuffersOn() {
++  static const bool on = REXCVAR_GET(legomovie_ranges_of_written_buffers);
++  return on;
++}
++
++// Whether another view of a colour target's EDRAM was written after it, so that a draw into it would first take that over
++// (SyncColorViewLocked's own first test).
++bool ColorViewIsOlderLocked(HostSurface *surface) {
++  if (!surface || surface->depth || g_blur_color_write_last <= surface->write_seq)
++    return false;
++  static std::vector<HostSurface *> aliases;
++  ColorAliasesLocked(surface, aliases);
++  for (const HostSurface *alias : aliases)
++    if (alias->write_seq > surface->write_seq)
++      return true;
++  return false;
++}
++
++// legomovie (renut_restore_dirty_rect): a draw is about to write 'surface' (its write 'seq'), within the host scissor.
++void NoteWordsWrite(HostSurface *surface, const plume::RenderRect &scissor, uint64_t seq) {
++  HostSurface::WordsWrite &w = surface->words_writes[surface->words_write_count++ % HostSurface::kWordsWrites];
++  w.seq = seq;
++  w.before = surface->write_seq;
++  w.y1 = std::max(scissor.top, 0);
++  w.y2 = scissor.bottom;
++  w.full_width = scissor.left <= 0 && scissor.right >= int32_t(surface->scale.Size(surface->width));
++}
++
+ // banjo-nx (2026-10-19, banjo_deko3d_depth_handover; "Depth hand-over" below): the targets of the draw whose textures
+@@ -10792,4 +10862,6 @@ bool BindStreams(const GuestDevice &device, const DrawCall &call, const ShaderRe
+     const bool whole_range_draw = (first == 0u && count == src.vertex_count);
++    // legomovie (legomovie_ranges_of_written_buffers): 'written lately' is said of the whole buffer; a draw of part of it
++    // is judged by its own vertices.
+     const bool skip_range_entry =
+-        (((dynamic_written_mask >> stream) & 1u) != 0u) ||
++        (((dynamic_written_mask >> stream) & 1u) != 0u && (whole_range_draw || !LegoRangesOfWrittenBuffersOn())) ||
+         (((not_in_cache_mask >> stream) & 1u) != 0u && whole_range_draw);
+@@ -14867,2 +14939,49 @@ static void RunAsyncVertexFills(void *ctx) {
+ 
++// legomovie: where the vertices converted or copied again every frame come from (24 MB a frame in the first level's first
++// console run).
++REXCVAR_DEFINE_BOOL(legomovie_upload_census, false, "LEGO Movie",
++                    "Diagnostic: every 10 s, the guest buffers whose vertices took the most bytes of the upload ring "
++                    "(converted ranges, and the buffers shaders fetch by address), and why no copy of them was kept")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++bool UploadCensusOn() {
++  static const bool on = REXCVAR_GET(legomovie_upload_census);
++  return on;
++}
++struct UploadCensusItem {
++  uint64_t bytes = 0;
++  u32 times = 0, largest = 0, lowest = UINT32_MAX, highest = 0;
++};
++void UploadCensus(const u8 *guest, uint64_t bytes, uint64_t guest_bytes, u32 stride, const char *kind) {
++  static std::map<std::tuple<std::string, u32, u32>, UploadCensusItem> items;  // kind, stride, megabyte
++  static auto next = std::chrono::steady_clock::now() + std::chrono::seconds(10);
++  static uint64_t frame_from = TextureFrameLocked();
++  const u32 at = PhysicalOf(guest);
++  UploadCensusItem &item = items[{kind, stride, at >> 20}];
++  item.bytes += bytes;
++  ++item.times;
++  item.largest = std::max(item.largest, u32(bytes));
++  item.lowest = std::min(item.lowest, at);
++  item.highest = std::max(item.highest, u32(at + guest_bytes));
++  const auto now = std::chrono::steady_clock::now();
++  if (now < next)
++    return;
++  next = now + std::chrono::seconds(10);
++  const uint64_t frames = std::max<uint64_t>(TextureFrameLocked() - frame_from, 1);
++  frame_from = TextureFrameLocked();
++  std::vector<std::pair<std::tuple<std::string, u32, u32>, UploadCensusItem>> list(items.begin(), items.end());
++  items.clear();
++  std::sort(list.begin(), list.end(), [](const auto &a, const auto &b) { return a.second.bytes > b.second.bytes; });
++  uint64_t all = 0;
++  for (const auto &e : list)
++    all += e.second.bytes;
++  RGPU_INFO("[uploads] {:.2f} MB a frame over {} frames, {} places:", double(all) / double(frames) / 1048576.0, frames,
++            list.size());
++  for (size_t i = 0; i < std::min<size_t>(list.size(), 18); ++i) {
++    const auto &[key, v] = list[i];
++    RGPU_INFO("[uploads]   {:.2f} MB, {:.1f} times a frame, largest {} KB: {} stride {}, guest {:08X}-{:08X}",
++              double(v.bytes) / double(frames) / 1048576.0, double(v.times) / double(frames), v.largest >> 10,
++              std::get<0>(key), std::get<1>(key), v.lowest, v.highest);
++  }
++}
++
+ void FlushVertexFillsLocked(bool allow_async) {
+@@ -14884,2 +15003,12 @@ void FlushVertexFillsLocked(bool allow_async) {
+   for (const PendingStreamFill &f : g_stream_fills) {
++    if (UploadCensusOn()) [[unlikely]] {
++      const auto cached = f.cacheable ? g_stream_cache.find(f.key) : g_stream_cache.end();
++      UploadCensus(f.guest, uint64_t(f.count) * f.host_stride, uint64_t(f.count) * f.stride, f.stride,
++                   f.dynamic_entry             ? "range, written too often"
++                   : !f.cacheable              ? "range, not cacheable"
++                   : cached == g_stream_cache.end() ? "range, no entry"
++                   : cached->second.dynamic    ? "range, marked dynamic"
++                   : cached->second.drops      ? "range, copy dropped before"
++                                               : "range, not held long enough");
++    }
+     // sasrt-nx (2026-12-02, sasrt_renut_kick_stream_copies): the kick's copy of these bytes when there is one: the
+@@ -14952,2 +15081,4 @@ void FlushVertexFillsLocked(bool allow_async) {
+   for (const PendingCopy &c : g_copy_fills) {
++    if (UploadCensusOn()) [[unlikely]]
++      UploadCensus(c.src, c.size, c.size, 0, "fetched by address");
+     // sasrt-nx (2026-12-02, sasrt_renut_kick_stream_copies): the kick's copy when there is one.
+@@ -15065,3 +15196,25 @@ bool DrawsWithoutPixelShader(const GuestDevice &device, const Targets &t, const
+ // banjo_renut_diag_draw_log_until_s past it, one frame in every banjo_renut_diag_draw_log_every up to that second.
++// legomovie (renut_capture_draw_log): or the frames after a capture request.
++REXCVAR_DEFINE_INT32(renut_capture_draw_log, 0, "Renut",
++                     "Diagnostic: a frame capture request (L3 + R3, the test script's CAPTURE) logs every draw, clear and "
++                     "resolve of the next so many frames ([drawlog], with each draw's textures) instead of reading the "
++                     "frame back, which an emulator may not do. 0: the capture")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++std::atomic<int32_t> g_draw_log_left{0};
++bool DrawLogLive() {
++  static const bool live = REXCVAR_GET(renut_capture_draw_log) > 0;
++  return live;
++}
+ bool DrawLogFrameLocked(uint64_t frame) {
++  if (DrawLogLive()) [[unlikely]] {
++    static uint64_t last = ~uint64_t(0);
++    static bool on = false;
++    if (frame != last) {
++      last = frame;
++      on = g_draw_log_left.load(std::memory_order_relaxed) > 0;
++      if (on)
++        g_draw_log_left.fetch_sub(1, std::memory_order_relaxed);
++    }
++    return on;
++  }
+   static const int32_t at = REXCVAR_GET(banjo_renut_diag_draw_log_s);
+@@ -15104,2 +15257,21 @@ void LogPsConstants(const ShaderRecord *ps, const FloatConstants &constants, con
+                     const TextureFetch *fetches, const GuestDevice &device) {
++  if (DrawLogLive() && ps && ps->entry && fetches && DrawLogFrameLocked(TextureFrameLocked())) [[unlikely]] {
++    std::string tex;  // renut_capture_draw_log: the draw's textures, as the game set them
++    for (u32 bits = ps->entry->textureFetchMask; bits; bits &= bits - 1) {
++      const u32 r = u32(std::countr_zero(bits));
++      if (r >= d3d::kTextureFetchSlots)
++        break;
++      u32 w = 0, h = 0, d = 0;
++      fetches[r].Size(w, h, d);
++      const u32 header = device.U32(d3d::kDeviceOffsetTextures + r * 4);
++      tex += fmt::format(" t{} {:08X} base {:08X} fmt {} {}x{}", r, header, fetches[r].BasePage() << 12,
++                         u32(fetches[r].Format()), w, h);
++      if (const HostTexture *t = FindHostTextureLocked(header); t && t->gpu_written)
++        tex += fmt::format(" (GPU's: {}x{} at {:.3g}x, format {}, {} resolves, {})", t->alloc_width, t->alloc_height,
++                           t->scale.Factor(), int(t->host_format), t->resolves,
++                           t->handed_from ? "left in its target" : "its own image");
++      tex += ';';
++    }
++    RGPU_INFO("[drawlog]   textures of ps {:016X}:{}", ps->hash, tex);
++  }
+   struct Spec {
+@@ -16757,3 +16929,3 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
+            REXCVAR_GET(banjo_renut_fetch_data_unread) && REXCVAR_GET(banjo_renut_chain_reuse);
+-    c.draw_log = !REXCVAR_GET(banjo_renut_lean_diagnostics) || REXCVAR_GET(banjo_renut_diag_draw_log_s) > 0 ||
++    c.draw_log = !REXCVAR_GET(banjo_renut_lean_diagnostics) || (REXCVAR_GET(banjo_renut_diag_draw_log_s) > 0 || DrawLogLive()) ||
+                  !REXCVAR_GET(renut_diag_ps_constants).empty();  // port 444: LogPsConstants is the full path's
+@@ -17033,2 +17205,8 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
+     return FastMiss(kFastSpecial);
++  if (device_ps && device_ps->hash == kLegoLastScenePs && LegoUiFullSizeOn()) [[unlikely]]
++    return FastMiss(kFastSpecial);  // the full path notes its target
++  // legomovie_fullscreen_covers: the full path proves that such a pass overwrites its target, and leaves the carry out.
++  if (IsLegoFullScreenVs(vs->hash) && AsuraViewSync32bppOn() && LegoFullScreenVsOn() && targets.color_count == 1 &&
++      ColorViewIsOlderLocked(targets.colors[0])) [[unlikely]]
++    return FastMiss(kFastSpecial);
+   if (!targets_changed && targets.depth && g_surface_write_seq != f.sasrt_write_seq && banjo::renut_gpu::DepthRestoreOn()) {
+@@ -18237,2 +18415,4 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
+       RrNoteDraw(targets.colors[i]);  // ssasr-nx / pgr4-nx (A/B 509)
++      if (targets.colors[i]->words_candidate) [[unlikely]]
++        NoteWordsWrite(targets.colors[i], f.viewport.scissor, fast_color_seq);  // legomovie (renut_restore_dirty_rect)
+       targets.colors[i]->write_seq = fast_color_seq;  // sasrt-nx: the EDRAM depth restore
+@@ -20032,2 +20212,7 @@ void S4QueueFile(std::filesystem::path path, std::vector<u8> bytes) {  // backen
+ void S4CaptureRequest(int delay_ms, const char *why) {
++  if (DrawLogLive()) {
++    g_draw_log_left.store(REXCVAR_GET(renut_capture_draw_log), std::memory_order_relaxed);
++    RGPU_INFO("[drawlog] requested ({}): {} frames", why, REXCVAR_GET(renut_capture_draw_log));
++    return;
++  }
+   if (!S4CaptureOn())
+@@ -20744,2 +20929,72 @@ bool PingPongCoverLocked(const GuestDevice &device, const DrawCall &call, const
+ 
++// legomovie_fullscreen_covers: whether a draw is one of the game's full-screen passes and writes every pixel of its one
++// colour target, whatever that held: all channels, no blending, no test or kill, and a triangle that holds the whole
++// viewport, which holds the whole target.
++bool LegoOverwritesTargetLocked(const GuestDevice &device, const DrawCall &call, const ShaderRecord &vs,
++                                const ShaderRecord *ps, const VertexDeclarationRecord *declaration,
++                                const u32 *shader_strides, const Targets &t) {
++  if (!IsLegoFullScreenVs(vs.hash) || !LegoFullScreenVsOn() || call.primitive != kTriangleList || call.indexed ||
++      call.count != 3 || call.tessellation || t.color_count != 1 || !t.colors[0] || t.colors[0]->depth ||
++      t.colors[0]->samples != plume::RenderSampleCount::COUNT_1 || !declaration || !ps || !ps->entry ||
++      (ps->entry->shaderFlags & kShaderFlagPixelKill))
++    return false;
++  const d3d::Device &dev = device.dev();
++  const d3d::ControlPacket &cp = dev.m_ControlPacket;
++  const u32 cc = u32(cp.ColorControl), dc = u32(cp.DepthControl);
++  if (((cc & 8u) && (cc & 7u) != 7u) || (cc & 16u) || (dc & 1u) || ((dc & 2u) && ((dc >> 4) & 7u) != 7u) ||
++      (u32(cp.BlendControl0) & 0x1FFF1FFFu) != 0x00010001u || (u32(dev.m_ValuesPacket.ColorMask) & 0xFu) != 0xFu ||
++      (u32(cp.ClipControl) & 0x3Fu))
++    return false;
++  const HostVertexElement *pos = nullptr;
++  for (const HostVertexElement &e : declaration->layout.streams[0].elements)
++    if (e.usage == 0 && e.usage_index == 0)
++      pos = &e;
++  if (!pos || pos->guest_offset != 0 || pos->type.swizzle[0] != 0 || pos->type.swizzle[1] != 1)
++    return false;
++  const u32 floats = pos->type.format == 37 ? 2 : pos->type.format == 57 ? 3 : pos->type.format == 38 ? 4 : 0;
++  const StreamSource src = GetStreamSource(device, call, vs, shader_strides, 0);
++  if (!floats || !src.data || src.held || src.endian != 2 || src.stride < floats * 4 ||
++      call.start_vertex + 3 > src.vertex_count)
++    return false;
++  float x[3], y[3];
++  for (u32 i = 0; i < 3; ++i) {
++    const u8 *v = src.data + size_t(call.start_vertex + i) * src.stride;
++    const auto word = [v](u32 n) {
++      const u8 *b = v + n * 4;
++      return std::bit_cast<float>((u32(b[0]) << 24) | (u32(b[1]) << 16) | (u32(b[2]) << 8) | b[3]);
++    };
++    x[i] = word(0);
++    y[i] = word(1);
++    const bool streamed = vs.hash == kLegoFullScreenVs;
++    const float z = !streamed ? float(dev.m_Constants.VertexShaderF[93][2]) : floats >= 3 ? word(2) : 0.0f;
++    const float w = streamed && floats == 4 ? word(3) : 1.0f;
++    if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !(z >= 0.0f && z <= 1.0f) || w != 1.0f)
++      return false;
++  }
++  // The clip-space square inside the triangle, whichever way round it goes.
++  const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
++  if (area == 0.0f)
++    return false;
++  for (u32 e = 0; e < 3; ++e) {
++    const u32 n = (e + 1) % 3;
++    for (const float cx : {-1.0f, 1.0f})
++      for (const float cy : {-1.0f, 1.0f})
++        if (((x[n] - x[e]) * (cy - y[e]) - (cx - x[e]) * (y[n] - y[e])) * area < 0.0f)
++          return false;
++  }
++  const HostSurface *c = t.colors[0];
++  const int32_t tw = int32_t(c->scale.Size(c->width)), th = int32_t(c->scale.Size(c->height));
++  const ViewportState vp = ComputeViewport(device, t);
++  const bool whole = !vp.screen_space && vp.pixel_origin[0] == 0.0f && vp.pixel_origin[1] == 0.0f &&
++                     vp.viewport.x <= 0.5f && vp.viewport.y <= 0.5f && vp.viewport.width > 0.0f &&
++                     vp.viewport.height > 0.0f && vp.viewport.x + vp.viewport.width >= float(tw) - 0.5f &&
++                     vp.viewport.y + vp.viewport.height >= float(th) - 0.5f && vp.scissor.left <= 0 &&
++                     vp.scissor.top <= 0 && vp.scissor.right >= tw && vp.scissor.bottom >= th;
++  static uint64_t left_out = 0;
++  if (whole && ++left_out % 5000 == 1)
++    RGPU_INFO("[renut] legomovie_fullscreen_covers: {} carries into a target the next pass overwrites left out",
++              left_out);
++  return whole;
++}
++
+ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const ReplayConstants *replay);
+@@ -22148,4 +22403,9 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
+     CarryEdramBeforeDrawLocked(targets);
+-  if (pipeline && AsuraViewSync32bppOn()) [[unlikely]]  // asura-nx
+-    SyncColorViewBeforeDrawLocked(targets, key.color_mask);
++  if (pipeline && AsuraViewSync32bppOn()) [[unlikely]] {  // asura-nx
++    // legomovie_fullscreen_covers: nothing is carried into a target this draw overwrites whole.
++    const bool overwritten = targets.color_count == 1 && ColorViewIsOlderLocked(targets.colors[0]) &&
++                             LegoOverwritesTargetLocked(device, call, *vs, ps, declaration, shader_strides, targets);
++    if (!overwritten)
++      SyncColorViewBeforeDrawLocked(targets, key.color_mask);
++  }
+   // blur-nx (2026-11-11, port 76; its key 220: blur_renut_edram_inherit): what other views wrote over a target this draw
+@@ -22352,6 +22612,6 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
+   static const bool draw_log = !REXCVAR_GET(banjo_renut_lean_diagnostics) ||
+-                               REXCVAR_GET(banjo_renut_diag_draw_log_s) > 0 ||
++                               (REXCVAR_GET(banjo_renut_diag_draw_log_s) > 0 || DrawLogLive()) ||
+                                !REXCVAR_GET(banjo_renut_diag_skip_shaders).empty();
+   // Port 444 (renut_diag_ps_constants): before the skip below, so a skipped shader's constants are still logged.
+-  static const bool ps_constants_log = !REXCVAR_GET(renut_diag_ps_constants).empty();
++  static const bool ps_constants_log = !REXCVAR_GET(renut_diag_ps_constants).empty() || DrawLogLive();
+   if (ps_constants_log) [[unlikely]]
+@@ -22377,2 +22637,4 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
+       RrNoteDraw(targets.colors[i]);  // ssasr-nx / pgr4-nx (A/B 509)
++      if (targets.colors[i]->words_candidate) [[unlikely]]
++        NoteWordsWrite(targets.colors[i], viewport.scissor, g_surface_write_seq + 1);  // legomovie
+       targets.colors[i]->write_seq = ++g_surface_write_seq;  // sasrt-nx: the EDRAM depth restore
+@@ -22386,2 +22648,4 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
+     }
++  // legomovie: the viewport is in host pixels and the size below the guest's, so a target drawn with fewer lines does not
++  // take this copy. Keep it so: at 540 lines the copied depth was wrong (seen in Ryujinx), drawn from the words it is right.
+   if (WatchdogsDepthBackupCopyOn() && targets.color_count == 1 && key.color_count >= 1 &&
+@@ -22460,2 +22724,6 @@ bool DrawStateLockedInner(const u8 *device_state, const DrawCall &call, const Re
+   // SMAA and the HUD scale on its first.
++  if (ps && ps->hash == kLegoLastScenePs && targets.color_count == 1 && LegoUiFullSizeOn()) [[unlikely]] {
++    g_lego_scene_target = targets.colors[0];
++    g_lego_scene_frame = TextureFrameLocked();
++  }
+   if (ps && targets.color_count >= 1 && !export_count && DrawSummaryOf(*ps).composite) {
+@@ -22967,2 +23235,25 @@ void CompleteMemExportsLocked(uint32_t slot) {
+ 
++namespace {
++std::atomic<uint64_t> g_guest_moves{0}, g_guest_move_bytes{0};
++}  // namespace
++
++void QueueGuestMemoryMove(u32 dst, u32 src, u32 size) {
++  render_thread::Queue([dst, src, size] {
++    // The physical address of a guest pointer, as the game's own code makes it: the view at 0xE0000000 is a page on.
++    const auto physical = [](u32 va) { return (va & 0x1FFFFFFFu) + (va >= 0xE0000000u ? 0x1000u : 0u); };
++    u8 *to = GuestPhysicalPtr<u8>(physical(dst));
++    const u8 *from = GuestPhysicalPtr<u8>(physical(src));
++    if (!to || !from)
++      return;
++    std::memmove(to, from, size);
++    rex::memory::MarkStoreCardsAt(StoreCards(), 0xA0000000u + physical(dst), size);
++    ++g_flush_serial;  // guest memory changed under the draws: cached copies are proven again (CompleteMemExportsLocked)
++    const uint64_t moves = g_guest_moves.fetch_add(1, std::memory_order_relaxed) + 1;
++    const uint64_t bytes = g_guest_move_bytes.fetch_add(size, std::memory_order_relaxed) + size;
++    if (moves <= 4 || (moves & (moves - 1)) == 0)
++      RGPU_INFO("[legomovie] heap block moved {:08X} -> {:08X}, {} bytes ({} moves, {:.1f} MB so far)", src, dst, size,
++                moves, double(bytes) / 1048576.0);
++  });
++}
++
+ // banjo-nx (2026-10-26, banjo_renut_diag_unleashed_census): see draw.h.
+@@ -24005,3 +24296,3 @@ inline uint32_t PackEdramDepthStencilWord(const HostSurface *depth_surface,
+   } else {
+-    depth24 = uint32_t(std::clamp(depth, 0.0f, 1.0f) * 16777215.0f + 0.5f);
++    depth24 = uint32_t(std::round(std::clamp(depth, 0.0f, 1.0f) * 16777215.0f));  // legomovie: as depth_resolve.hlsli
+   }
+@@ -25562,2 +25853,31 @@ REXCVAR_DEFINE_BOOL(renut_restore_clear_skip, true, "Renut",
+ uint64_t g_restore_clear_skips = 0;  // port 595
++// legomovie: The LEGO Movie draws its depth back into EDRAM twice a frame. The second time is after its shadow maps, which
++// lie over the first 112 rows alone, and it draws those rows alone; the restore redid all 720, in nine passes with
++// renut_restore_stencil (5 of the first level's 26 ms of GPU time on the console).
++REXCVAR_DEFINE_BOOL(renut_restore_dirty_rect, true, "Renut",
++                    "The EDRAM depth restore (sasrt_renut_depth_restore) redraws only the rows the game's draws wrote into "
++                    "the colour target since the last restore, as the console's EDRAM holds it: the rows between keep the "
++                    "depth target's own depth and stencil. Whole when those rows are not known. false: always whole")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++// The host rows of 'color' written since the write 'since' (the depth target's last restore). False: not known, so all.
++bool RestoreRowsLocked(const HostSurface *color, uint64_t since, int32_t &y1, int32_t &y2) {
++  static const bool on = REXCVAR_GET(renut_restore_dirty_rect);
++  const uint32_t n = color->words_write_count;
++  if (!on || !since || !n)
++    return false;
++  y1 = INT32_MAX;
++  y2 = 0;
++  uint64_t expect = color->write_seq;  // the newest write must be one of the draws kept here, and so on back
++  for (uint32_t k = 0; k < std::min(n, HostSurface::kWordsWrites); ++k) {
++    const HostSurface::WordsWrite &w = color->words_writes[(n - 1 - k) % HostSurface::kWordsWrites];
++    if (w.seq != expect || !w.full_width)  // a half-tile column is swapped across: only whole rows are taken
++      return false;
++    y1 = std::min(y1, w.y1);
++    y2 = std::max(y2, w.y2);
++    if (w.before <= since)
++      return y1 < y2;
++    expect = w.before;
++  }
++  return false;
++}
+ // Port 428 (2026-11-30; Theft4-NX's 00683a5 / U5b): the half-tile swap in guest pixels.
+@@ -25685,2 +26005,6 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
+       TransitionSurfaceLocked(depth, plume::RenderTextureLayout::DEPTH_WRITE);
++      depth->restored_from_seq = color->write_seq;  // legomovie (renut_restore_dirty_rect): a restore as the drawn one
++      if (DrawLogFrameLocked(TextureFrameLocked())) [[unlikely]]
++        RGPU_INFO("[drawlog]   depth restore of {:08X}: copied, {}x{}", depth->guest_va, src->depth_backup->alloc_width,
++                  src->depth_backup->alloc_height);
+       ++depth->writes;
+@@ -25750,2 +26074,3 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
+   }
++  const uint64_t restored_before = depth->restored_from_seq;  // legomovie (renut_restore_dirty_rect)
+   depth->restored_from_seq = color->write_seq;
+@@ -25760,8 +26085,28 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
+   cmd->setViewports(plume::RenderViewport(0.0f, 0.0f, float(w), float(h), 0.0f, 1.0f));
+-  cmd->setScissors(plume::RenderRect(0, 0, int32_t(w), int32_t(h)));
++  // legomovie (renut_restore_dirty_rect): the rows written since this depth target's last restore.
++  int32_t rows_y1 = 0, rows_y2 = int32_t(h);
++  const bool rows = RestoreRowsLocked(color, restored_before, rows_y1, rows_y2) && rows_y1 < int32_t(h) &&
++                    (rows_y1 > 0 || rows_y2 < int32_t(h));
++  if (!rows) {
++    rows_y1 = 0;
++    rows_y2 = int32_t(h);
++  }
++  rows_y2 = std::min(rows_y2, int32_t(h));
++  const plume::RenderRect rows_rect(0, rows_y1, int32_t(w), rows_y2);
++  {
++    static uint64_t whole = 0, part = 0, part_rows = 0;
++    rows ? (++part, part_rows += uint64_t(rows_y2 - rows_y1)) : ++whole;
++    if ((whole + part) % 2000 == 1)
++      RGPU_INFO("[renut] EDRAM depth restores drawn: {} whole, {} of the rows written alone ({} rows each on average; "
++                "renut_restore_dirty_rect)", whole, part, part ? part_rows / part : 0);
++  }
++  if (DrawLogFrameLocked(TextureFrameLocked())) [[unlikely]]
++    RGPU_INFO("[drawlog]   depth restore of {:08X}: drawn from the words, rows {} to {} of {}", depth->guest_va, rows_y1,
++              rows_y2, h);
++  cmd->setScissors(rows_rect);
+   {  // sasrt-nx (2026-11-09, sasrt_gpu_depth_restore_whole_clear, item 50; port 52): depth with the stencil when every
+      // pixel's depth is drawn (a stencil-only clear keeps the depth, so it cannot be a fast clear)
+-    const bool whole = sasrt::gpu_round::On(sasrt::gpu_round::kRestoreClear) && w >= depth->scale.Size(depth->width) &&
+-                       h >= depth->scale.Size(depth->height);
+-    cmd->clearDepthStencil(whole, true, 0.0f, 0, nullptr, 0);
++    const bool whole = !rows && sasrt::gpu_round::On(sasrt::gpu_round::kRestoreClear) &&
++                       w >= depth->scale.Size(depth->width) && h >= depth->scale.Size(depth->height);
++    cmd->clearDepthStencil(whole, true, 0.0f, 0, rows ? &rows_rect : nullptr, rows ? 1 : 0);
+     if (whole)
+@@ -25818,3 +26163,3 @@ bool RestoreDepthFromColorLocked(HostSurface *depth, HostSurface *color) {
+     depth->depth_dirty_tracked = false;  // asura-nx
+-  if (restore_stencil) {
++  if (restore_stencil || rows) {
+     depth->stencil_whole_clean = false;
+@@ -26763,2 +27108,16 @@ void ClearTargetsLocked(const u32 *target_words, const float *viewport, u32 flag
+     return;
++  // legomovie_ui_full_size: the depth and stencil clear before the interface: the 3D image is done.
++  if (g_lego_scene_target && (flags & 0x3Fu) == 0x30u && target_words[0]) [[unlikely]] {
++    HostSurface *c = GetHostSurfaceLocked(target_words[0]);
++    if (c == g_lego_scene_target && g_lego_scene_frame == TextureFrameLocked() &&
++        (!rect || (rect->x1 <= 0 && rect->y1 <= 0 && rect->x2 >= int32_t(c->width) && rect->y2 >= int32_t(c->height)))) {
++      if (UiScaleAfterCompositeLocked(c)) {
++        g_bound.framebuffer = nullptr;
++        g_bound.pipeline = nullptr;
++        g_bound.layout = false;
++        g_bound.viewport_set = false;
++      }
++      g_lego_scene_target = nullptr;
++    }
++  }
+   // Port 595 (renut_restore_clear_skip): a clear of depth and stencil with no colour target gathers its depth target
+@@ -27921,2 +28280,7 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
+       }
++      if (DrawLogFrameLocked(TextureFrameLocked())) [[unlikely]]
++        RGPU_INFO("[drawlog]   resolve into {:08X} {}x{} (host {}x{}, format {} from {}), fits {}, same {}, seeded {}, handed {}, "
++                  "held {}", dest->guest_va, dest->width, dest->height, dest->alloc_width, dest->alloc_height,
++                  int(dest->host_format), int(surface->format), fits, dest->resolve_signature == sig, dest->handover_seeded,
++                  dest->handed_from != nullptr, dest->held_current);
+       if (fits && banjo::renut_gpu::ResolveSkipOn() && dest->resolve_signature == sig) {
+diff --git a/app/src/renut_engine/gpu/render/draw.h b/app/src/renut_engine/gpu/render/draw.h
+index 7b4a307f29a85857ee507aee8c346dd8e0e38bc3..f004beb10fc07f5a02540b10ceb2d7c9428cf6d2 100644
+--- a/app/src/renut_engine/gpu/render/draw.h
++++ b/app/src/renut_engine/gpu/render/draw.h
+@@ -476,2 +476,8 @@ std::string RepeatCensusReport();
+ 
++// legomovie-renut (2026-12-23): a block of guest physical memory moved by the render thread, between the draws queued
++// before it (they have read their data by then) and those after it. The game's heap defragmenter (sub_8261D340) makes the
++// move on the GPU with a memory export shader and uses the new address once its own fence has passed; a memory export's
++// result gets to guest memory a frame or more later here (CompleteMemExportsLocked), when both ranges are in use again.
++void QueueGuestMemoryMove(u32 dst, u32 src, u32 size);
++
+ // banjo-nx (2026-10-26, banjo_renut_diag_unleashed_census): what Unleashed's resource model and record-time
+diff --git a/app/src/renut_engine/gpu/render/surfaces.cpp b/app/src/renut_engine/gpu/render/surfaces.cpp
+index e092fae453e41abcaabd6c5655de5d210110e518..5c6f625296546759af50d632a97d31dbc70e5613 100644
+--- a/app/src/renut_engine/gpu/render/surfaces.cpp
++++ b/app/src/renut_engine/gpu/render/surfaces.cpp
+@@ -2052,2 +2052,4 @@ HostSurface *DepthRestoreSourceLocked(const HostSurface *depth) {
+         }
++      for (HostSurface *c : d->sasrt_restore_candidates)
++        c->words_candidate = true;  // legomovie (renut_restore_dirty_rect): its draws' rows are kept from now on
+       // ssasr-nx (2026-11-25, diagnostic): the depth target's EDRAM base and pitch and every colour target over the same
+diff --git a/app/src/renut_engine/gpu/render/surfaces.h b/app/src/renut_engine/gpu/render/surfaces.h
+index 87e66ad040a2ffdd50af3d1243a4d3fbf82772f6..981ddceadaa9c08763e547b387ab120498ef1921 100644
+--- a/app/src/renut_engine/gpu/render/surfaces.h
++++ b/app/src/renut_engine/gpu/render/surfaces.h
+@@ -74,2 +74,13 @@ struct HostSurface {
+   uint64_t restored_from_seq = 0;
++  // legomovie (renut_restore_dirty_rect): the last draws into a colour surface a depth target may be restored from
++  // (words_candidate), each with the host rows it could write and the write before it. RestoreRowsLocked.
++  struct WordsWrite {
++    uint64_t seq = 0, before = 0;
++    int32_t y1 = 0, y2 = 0;
++    bool full_width = false;
++  };
++  static constexpr uint32_t kWordsWrites = 4;
++  WordsWrite words_writes[kWordsWrites];
++  uint32_t words_write_count = 0;
++  bool words_candidate = false;
+   // watchdogs-nx (watchdogs_renut_depth_backup_copy): when this color target holds an unmodified 1:1 fullscreen copy
+diff --git a/app/src/renut_engine/gpu/shaders/host/depth_resolve.hlsli b/app/src/renut_engine/gpu/shaders/host/depth_resolve.hlsli
+index 1265efca948a2c3c09f82db67c98fb341b375680..40f4b17169a1af6569b727e9ddf7ceffb06c885a 100644
+--- a/app/src/renut_engine/gpu/shaders/host/depth_resolve.hlsli
++++ b/app/src/renut_engine/gpu/shaders/host/depth_resolve.hlsli
+@@ -44,5 +44,7 @@ struct PSOutput
+ 
++// legomovie: rounded, not + 0.5: a float has no 16777215.5, so the far plane (1.0) became 16777216, which does not fit in
++// 24 bits and read back as 0, the near plane; and every odd value from 0.5 up came back one step too far.
+ uint EncodeUnorm24(float depth)
+ {
+-    return uint(saturate(depth) * 16777215.0 + 0.5);
++    return uint(round(saturate(depth) * 16777215.0));
+ }
+diff --git a/app/src/renut_engine/gpu/shaders/host/depth_restore_ps.hlsl b/app/src/renut_engine/gpu/shaders/host/depth_restore_ps.hlsl
+index 8c69a1535971f64b3f84a78634b534f7e00a7e2e..e85d60fe68e6d98ab93a056660251ca072efe3c0 100644
+--- a/app/src/renut_engine/gpu/shaders/host/depth_restore_ps.hlsl
++++ b/app/src/renut_engine/gpu/shaders/host/depth_restore_ps.hlsl
+@@ -51,3 +51,8 @@ float main(float4 position : SV_Position) : SV_Depth
+     const uint depth24 = word >> 8;
+-    return g_Push.param0 != 0.0 ? DecodeFloat20e4(depth24) : float(depth24) * (1.0 / 16777215.0);
++    if (g_Push.param0 != 0.0)
++        return DecodeFloat20e4(depth24);
++    // legomovie: n / (2^24 - 1) as n / 2^24 * (1 + 2^-24): the same float; times (1.0 / 16777215.0), itself rounded, was
++    // one step too far for most depths near the far plane.
++    const float d = float(depth24) * (1.0 / 16777216.0);
++    return d + d * (1.0 / 16777216.0);
+ }
+diff --git a/app/src/renut_engine/hooks.cpp b/app/src/renut_engine/hooks.cpp
+index eb1cee6d8e0d1a80e785909e003120191a840c88..b283c53daa33dd45bbbf49d900b4d077eab22cd0 100644
+--- a/app/src/renut_engine/hooks.cpp
++++ b/app/src/renut_engine/hooks.cpp
+@@ -165,3 +165,3 @@ bool disable_motion_blur() {
+ // The a34-gated branch of the feedback overlay sub_825570B8 calls the glow/bloom
+-// pass sub_82557B48, which allocates a scratch surface at
++// pass sub_83020910, which allocates a scratch surface at
+ // D3DSURFACE_PARAMETERS.Base = 0 -- i.e. aliased onto EDRAM tile 0, the main
+diff --git a/tools/dead_ctx_defs.py b/tools/dead_ctx_defs.py
+index 524b8b0f98d210e02e8ba2e3a6d23e39605c85e4..c3cc0e39bbcb76b87559e18a41a08e768e3a9c1a 100644
+--- a/tools/dead_ctx_defs.py
++++ b/tools/dead_ctx_defs.py
+@@ -270,3 +270,3 @@ def analysis(gen, image, abi_indirect=False):
+         addr = work.pop()
+-        if live_out[addr] == ALL:
++        if live_out.setdefault(addr, ALL) == ALL:  # legomovie-renut: a callee without a parsed body keeps everything
+             continue
+diff --git a/tools/deko3d_shader_package.py b/tools/deko3d_shader_package.py
+index 5553e4960713b6b748d18cbea3267b35182c630f..f973906dddac8c2b508cc2a1fba58fd1baa12e72 100644
+--- a/tools/deko3d_shader_package.py
++++ b/tools/deko3d_shader_package.py
+@@ -34,2 +34,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ ZSTD = r'C:\devkitPro\msys2\usr\bin\zstd.exe'
++# legomovie-renut: the host's own zstd on a Linux host.
++if os.name != 'nt':
++    import shutil
++    ZSTD = shutil.which('zstd') or ZSTD
+ # dmc_devil-nx (4858b474, Phase 3: its 35,734-shader package): the zstd runs of 300 files each, up to 8 at a time instead
+diff --git a/tools/deko3d_variant_cache.py b/tools/deko3d_variant_cache.py
+index 98564cf011252383fb53416d16770a844070fa56..668817c7c040026810bffb64f9d79b9210db00fa 100644
+--- a/tools/deko3d_variant_cache.py
++++ b/tools/deko3d_variant_cache.py
+@@ -786,2 +786,29 @@ def res_copies(pipelines, odd_heights=False):
+ 
++def low_copies(pipelines):
++    """legomovie (--low-copies): a list recorded at 720 lines, as lower internal heights draw it, for dynamic resolution
++    (the reverse of res_copies). At 720 every target is 1x: bit 31 of 926 is set and a fetch of a target is at code 0
++    (nibble 8 of 1350-1355). Drawn into a scaled target the bit is clear, and the fetches of targets that scale are at
++    code 4 (nibble C). Which of a draw's targets scale is not in the list (the post-processing buffers and shadow maps
++    do not), so with up to four such fetches every choice is made, with more none and all. Compared with a recorded
++    540-line run of The LEGO Movie's title screen: 95 of its 120 new pipelines are these."""
++    out = []
++    for h, sp in pipelines:
++        if h[1] == '0' * 16 or not sp.get(926, 0) >> 31:
++            continue
++        at = [(k, n) for k in range(1350, 1356) for n in range(8) if (sp.get(k, 0) >> (4 * n)) & 15 == 8]
++        # one texture's words of the 2D, 3D and cube kinds (1350 + 2d + r // 8) change together
++        fetches = sorted({((k - 1350) % 2, n) for k, n in at})
++        choices = range(1 << len(fetches)) if len(fetches) <= 4 else (0, (1 << len(fetches)) - 1)
++        for choice in choices:
++            s = dict(sp)
++            s[926] &= 0x7FFFFFFF
++            if not s[926]:
++                del s[926]
++            for k, n in at:
++                if choice >> fetches.index(((k - 1350) % 2, n)) & 1:
++                    s[k] |= 0xC << (4 * n)
++            out.append((h, s))
++    return out
++
++
+ def main():
+@@ -814,2 +841,4 @@ def main():
+                     help='each pipeline with a fetch at scale code 4 or 6 also as 720 and 1080 lines draw it')
++    ap.add_argument('--low-copies', action='store_true',
++                    help='each pipeline recorded at 720 lines also as lower heights draw it (before --code-copy)')
+     ap.add_argument('--res-odd-heights', action='store_true',
+@@ -922,2 +951,6 @@ def main():
+         pipelines += [(h, {**sp, 924: 1}) for h, sp in list(pipelines) if h[1] != '0' * 16 and 924 not in sp]
++    if a.low_copies:  # legomovie: see low_copies
++        added = low_copies(pipelines)
++        pipelines += added
++        print(f'deko3d_variant_cache: --low-copies: {len(added)} pipelines as heights under 720 draw them')
+     for pair in a.code_copy:  # ssasr-nx (2026-12-01): see --code-copy
+diff --git a/tools/leaf_dead_stores.py b/tools/leaf_dead_stores.py
+index 4f4fced2362cf2ba381984224a0a9b84bc77fb9e..84b90a3201a688625cb191fb1fdbc052cd78a668 100644
+--- a/tools/leaf_dead_stores.py
++++ b/tools/leaf_dead_stores.py
+@@ -784,3 +784,4 @@ def main():
+         addr = work.pop()
+-        if live_out[addr] == ALL:
++        # legomovie-renut: a callee with no parsed body (an import thunk a tail call reaches) keeps everything.
++        if live_out.setdefault(addr, ALL) == ALL:
+             continue
+diff --git a/tools/post_codegen.py b/tools/post_codegen.py
+index 737ef99f5c6ac4affdead0fc5868256d5d14f522..9663a8a550dd9580bf28148fd17700b7704ebfd5 100644
+--- a/tools/post_codegen.py
++++ b/tools/post_codegen.py
+@@ -229,3 +229,3 @@ def main():
+     run(tool('single_floats.py'), '--gen', gen)
+-    run(tool('inline_memcalls.py'), '--gen', gen, '--memcpy', '83952810', '--memset', '83952D40')
++    run(tool('inline_memcalls.py'), '--gen', gen, '--memcpy', '82FDF2C0', '--memset', '82FE0140')
+     run(tool('vec_unaligned_stores.py'), '--gen', gen)
+diff --git a/tools/reg_liveness.py b/tools/reg_liveness.py
+index 1bd4e7fd535db8169772b764f7cdd51b828f38dd..4d20aae36be0dab71333df9cf7a0586bfd9a9236 100644
+--- a/tools/reg_liveness.py
++++ b/tools/reg_liveness.py
+@@ -517,3 +517,3 @@ def main():
+         addr = work.pop()
+-        if live_out[addr] == ALL:
++        if live_out.setdefault(addr, ALL) == ALL:  # legomovie-renut: a callee without a parsed body keeps everything
+             continue
+diff --git a/tools/renut_switch_shader_cache.py b/tools/renut_switch_shader_cache.py
+index bd8e83c6975e19af487325874bf57b09b3038eea..fde53d5b79bab181fb766760d28da421343e5983 100644
+--- a/tools/renut_switch_shader_cache.py
++++ b/tools/renut_switch_shader_cache.py
+@@ -11,3 +11,5 @@ BANJO_RENUT_SHADER_CACHE_CPP). The cache is game data: never committed or distri
+ 
+-Usage: python tools/renut_switch_shader_cache.py [--pc app/out/pc-me]
++Usage: python tools/renut_switch_shader_cache.py [--pc app/out/pc-me] [--no-spirv]
++       (--no-spirv, legomovie-renut: the table alone, for a deko3d-only NRO: nothing reads the SPIR-V there, and
++       7,637 shaders' would take 16 MB of the console's memory)
+        python tools/renut_switch_shader_cache.py --only <folder of shader captures> --out-dir app/out/renut_switch_dist
+@@ -102,2 +104,11 @@ def main():
+         sys.exit('renut_switch_shader_cache: no g_compressedSpirvCache in the PC shader cache')
++    if '--no-spirv' in sys.argv:
++        text = text[:m.start(1)] + '0' + text[m.end(1):]
++        text = re.sub(r'(const size_t g_spirvCache(?:Dec|C)ompressedSize\s*=\s*)\d+', r'\g<1>0', text)
++        out = os.path.join(out_dir, 'shader_cache_switch.cpp')
++        open(out + '.tmp', 'w', encoding='utf-8').write(text)
++        os.replace(out + '.tmp', out)
++        print(f'renut_switch_shader_cache: {os.path.getsize(src) >> 20} MB -> {os.path.getsize(out) >> 10} KB of '
++              f'source, no SPIR-V ({out})')
++        return
+     # renut-ultimate (2026-11-20, port 194; TFU-nx's): XenosRecomp writes the blobs to files and the source takes them

@@ -1,0 +1,207 @@
+diff --git a/sdk/src/core/guest_memory_switch.cpp b/sdk/src/core/guest_memory_switch.cpp
+index 24185656e80560a729c32fa836df5a615dfc37fd..d2d3f1f590471476932f8beea8f8c7ea685f57d5 100644
+--- a/sdk/src/core/guest_memory_switch.cpp
++++ b/sdk/src/core/guest_memory_switch.cpp
+@@ -134,5 +134,77 @@ State& S() {
+ // there is none, and the current-process pseudo-handle stands in for it.
++/*
++ * Port 832 (pes13-nx, f44d36ae, 2026-12-10, GPL-3.0): without a loader the pseudo-handle is not enough on every emulator.
++ * Eden (like the real kernel, which resolves svcMapProcessMemory's handle without pseudo-handles) answered 0xE401 to
++ * every view map ("[gm diag] ... last result 0xE401, mapped 0 KB"), and the game wrote into an unmapped window. A real
++ * handle to this process comes from copying the pseudo-handle over IPC to ourselves: the kernel turns a copied
++ * pseudo-handle into a real one. Done once, from RexGmInit, before virtmemLock (threadCreate takes it too).
++ *
++ * REX_GM_SELF_HANDLE (legomovie-renut: 1 by default. The stock Ryubing 1.4.0 answers the pseudo-handle with 0xE401 too;
++ * the base's note that Ryujinx takes it was about a patched build). Only without a loader (envGetOwnProcessHandle() is
++ * INVALID_HANDLE), so nothing changes on a console; any failure keeps the pseudo-handle.
++ * The helper thread waits at most kSelfHandleWaitNs and the client session is closed before it is waited for, so a
++ * kernel that does not support the IPC can neither hang the start nor leak a thread.
++ */
++#ifndef REX_GM_SELF_HANDLE
++#define REX_GM_SELF_HANDLE 1
++#endif
++Handle g_self_handle = INVALID_HANDLE;
++uint32_t g_self_handle_rc = 0xFFFFFFFFu;  /* not tried */
++
++#if REX_GM_SELF_HANDLE
++constexpr u64 kSelfHandleWaitNs = 2000000000ull;
++
++struct SelfHandleServer {
++    Handle server;
++    Handle got;
++    Result rc;
++};
++
++void SelfHandleServerMain(void* arg) {
++    auto* ctx = static_cast<SelfHandleServer*>(arg);
++    s32 idx = 0;
++    ctx->rc = svcReplyAndReceive(&idx, &ctx->server, 1, INVALID_HANDLE, kSelfHandleWaitNs);
++    if (R_FAILED(ctx->rc)) return;
++    const HipcParsedRequest req = hipcParseRequest(armGetTls());
++    if (req.meta.num_copy_handles == 1) ctx->got = req.data.copy_handles[0];
++    hipcMakeRequestInline(armGetTls(), .type = 0);
++    svcReplyAndReceive(&idx, &ctx->server, 0, ctx->server, 0);  /* the reply; its timeout result is expected */
++}
++
++void InitSelfHandle() {
++    if (g_self_handle_rc != 0xFFFFFFFFu) return;
++    if (envGetOwnProcessHandle() != INVALID_HANDLE) { g_self_handle_rc = 0; return; }
++    Handle server = INVALID_HANDLE, client = INVALID_HANDLE;
++    Result rc = svcCreateSession(&server, &client, false, 0);
++    if (R_FAILED(rc)) { g_self_handle_rc = rc; return; }
++    SelfHandleServer ctx{server, INVALID_HANDLE, 0};
++    Thread t;
++    rc = threadCreate(&t, SelfHandleServerMain, &ctx, nullptr, 0x4000, 0x2C, -2);
++    if (R_SUCCEEDED(rc)) {
++        rc = threadStart(&t);
++        if (R_SUCCEEDED(rc)) {
++            HipcRequest req = hipcMakeRequestInline(armGetTls(), .type = 4, .num_copy_handles = 1);
++            req.copy_handles[0] = CUR_PROCESS_HANDLE;
++            rc = svcSendSyncRequest(client);
++        }
++        svcCloseHandle(client);  /* also when the send failed: the server's wait ends (session closed) */
++        client = INVALID_HANDLE;
++        threadWaitForExit(&t);
++        threadClose(&t);
++    }
++    if (client != INVALID_HANDLE) svcCloseHandle(client);
++    svcCloseHandle(server);
++    if (R_SUCCEEDED(rc) && R_FAILED(ctx.rc)) rc = ctx.rc;
++    if (R_SUCCEEDED(rc) && ctx.got == INVALID_HANDLE) rc = REX_GM_ERR_NOMEM;  /* no handle came: any non-zero */
++    if (R_SUCCEEDED(rc)) g_self_handle = ctx.got;
++    g_self_handle_rc = R_SUCCEEDED(rc) ? 0 : rc;
++}
++#else
++void InitSelfHandle() {}
++#endif
++
+ Handle Proc() {
+   const Handle h = envGetOwnProcessHandle();
+-  return h != INVALID_HANDLE ? h : CUR_PROCESS_HANDLE;
++  if (h != INVALID_HANDLE) return h;
++  return g_self_handle != INVALID_HANDLE ? g_self_handle : CUR_PROCESS_HANDLE;
+ }
+@@ -433,2 +505,3 @@ uint8_t* RexGmInit(size_t size) {
+     if (s.base) return s.base;
++    InitSelfHandle();  /* port 832: before virtmemLock (see Proc) */
+ 
+diff --git a/sdk/src/input/input_system.cpp b/sdk/src/input/input_system.cpp
+index 6cd4f39576e2128e4a0cde1b7fc7900c452b1d93..a9c7bd7d767a260aee299e7982d146a47911ef48 100644
+--- a/sdk/src/input/input_system.cpp
++++ b/sdk/src/input/input_system.cpp
+@@ -32,2 +32,6 @@
+ #endif
++#include <memory>
++#include <mutex>
++#include <cstdio>
++#include <rex/filesystem.h>
+ #include <rex/input/state_merge.h>
+@@ -44,2 +48,5 @@ REXCVAR_DEFINE_STRING(input_backend, "sdl", "Input", "Input backend: sdl, xinput
+ 
++#if REX_PLATFORM_SWITCH
++extern void (*rex_switch_capture_combo)();  // switch/switch_input_driver.cpp: L3 + R3, a frame capture
++#endif
+ REXCVAR_DEFINE_BOOL(guide_button, false, "Input", "Enable guide button pass-through");
+@@ -55,2 +62,8 @@ REXCVAR_DEFINE_STRING(input_script, "", "Input",
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
++// legomovie-renut (2026-12-24): a test run steered while it runs (tools/run_ryujinx.sh, tools/emu_press.sh).
++REXCVAR_DEFINE_STRING(input_script_live, "", "Input",
++                      "Test automation: a file beside the executable, read again every 100 ms. When its text changes, its "
++                      "presses, written as input_script's, are made with their seconds counted from that moment. While set, "
++                      "user 0 always has a pad connected")
++    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ REXCVAR_DEFINE_INT32(input_script_sticks, 0, "Input",
+@@ -508,2 +521,37 @@ bool ScriptedStickPushes(X_INPUT_GAMEPAD& pad, const std::vector<ScriptedPress>&
+ }
++// legomovie-renut (2026-12-24, input_script_live): the file's presses, timed from when it was last changed; null: off.
++std::shared_ptr<const std::vector<ScriptedPress>> LiveScript() {
++  static const std::string name = REXCVAR_GET(input_script_live);
++  if (name.empty()) return nullptr;
++  static const std::string path = (rex::filesystem::GetExecutableFolder() / name).string();
++  static std::mutex mutex;
++  static std::string last;
++  static double next_look = 0.0;
++  static auto presses = std::make_shared<const std::vector<ScriptedPress>>();
++  std::lock_guard<std::mutex> lock(mutex);
++  const double now = ScriptSeconds();
++  if (now >= next_look) {
++    next_look = now + 0.1;
++    std::string text;
++    if (FILE* f = std::fopen(path.c_str(), "rb")) {
++      char buffer[2048];
++      text.assign(buffer, std::fread(buffer, 1, sizeof(buffer), f));
++      std::fclose(f);
++    }
++    if (text != last && !text.empty()) {
++      last = text;
++#if REX_PLATFORM_SWITCH
++      if (text.find("CAPTURE") != std::string::npos && rex_switch_capture_combo) rex_switch_capture_combo();
++#endif
++      std::vector<ScriptedPress> parsed = ParseInputScript(text);
++      for (ScriptedPress& press : parsed) press.at += now;
++      presses = std::make_shared<const std::vector<ScriptedPress>>(std::move(parsed));
++    }
++  }
++  return presses;
++}
++bool UserZeroScripted() {
++  static const bool live = !REXCVAR_GET(input_script_live).empty();
++  return live || !InputScript().empty();
++}
+ }  // namespace
+@@ -513,3 +561,3 @@ X_RESULT InputSystem::GetCapabilities(uint32_t user_index, uint32_t flags,
+   SCOPE_profile_cpu_f("hid");
+-  if (out_caps && ((user_index == 0 && !InputScript().empty()) ||
++  if (out_caps && ((user_index == 0 && UserZeroScripted()) ||
+                    ScriptOtherConnected(user_index))) {  // input_script (_p2, _p3): a standard pad
+@@ -570,4 +618,6 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+   rex::latency::NoteInputRead();
+-  if (user_index == 0 && !InputScript().empty()) {  // input_script: only the scripted presses
+-    const uint16_t buttons = ScriptedButtons(InputScript(), true);
++  if (user_index == 0 && UserZeroScripted()) {  // input_script: only the scripted presses
++    const auto live = LiveScript();
++    const uint16_t buttons =
++        uint16_t(ScriptedButtons(InputScript(), true) | (live ? ScriptedButtons(*live, true) : 0));
+     static uint32_t packet = 1;
+@@ -584,3 +634,4 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+       static bool was_pushed = false;
+-      const bool pushed = ScriptedStickPushes(out_state->gamepad);
++      bool pushed = ScriptedStickPushes(out_state->gamepad);
++      if (live) pushed |= ScriptedStickPushes(out_state->gamepad, *live);
+       if (REXCVAR_GET(input_script_sticks) > 0 || pushed || was_pushed)
+@@ -700,6 +751,7 @@ X_RESULT InputSystem::GetKeystroke(uint32_t user_index, uint32_t flags,
+   SCOPE_profile_cpu_f("hid");
+-  if ((user_index == 0 || user_index == 0xFF) && !InputScript().empty()) {
++  if ((user_index == 0 || user_index == 0xFF) && UserZeroScripted()) {
+     // input_script: menus read key events; one down / up event per change of the scripted buttons.
+     static uint16_t reported = 0;
+-    const uint16_t buttons = ScriptedButtons();
++    const auto live = LiveScript();
++    const uint16_t buttons = uint16_t(ScriptedButtons() | (live ? ScriptedButtons(*live) : 0));
+     const uint16_t changed = uint16_t(buttons ^ reported);
+diff --git a/sdk/src/system/xthread.cpp b/sdk/src/system/xthread.cpp
+index 92dd18e01ebe34db19bb86e0c279c078f5776086..abd70f4f90932641170164dbbdfa0dc0b64dd6f1 100644
+--- a/sdk/src/system/xthread.cpp
++++ b/sdk/src/system/xthread.cpp
+@@ -463,3 +463,7 @@ bool XThread::AllocateStack(uint32_t size) {
+   heap->Protect(stack_alloc_base_, padding / 2, memory::kMemoryProtectNoAccess);
+-  heap->Protect(stack_base_, padding / 2, memory::kMemoryProtectNoAccess);
++  // legomovie-renut: the page above the stack top reads as zeros (still no writes). Game code walks the stack's back
++  // chain until a 0 (LEGO Movie's sub_824E75C8, a backtrace capture at startup) and reads the word at the stack top;
++  // on the console and in ReXGlue 0.13 the thread's TLS lies there, readable. A no-access page stopped the game.
++  memory()->Fill(stack_base_, padding / 2, 0);
++  heap->Protect(stack_base_, padding / 2, memory::kMemoryProtectRead);
+ 
+diff --git a/sdk/src/ui/image_decode.cpp b/sdk/src/ui/image_decode.cpp
+index 242b61000739e783785e514938497b0f9f680f8c..22c562a25a7d1cb54af948be09a8eace95f33367 100644
+--- a/sdk/src/ui/image_decode.cpp
++++ b/sdk/src/ui/image_decode.cpp
+@@ -2,3 +2,3 @@
+  * @file        ui/image_decode.cpp
+- * @brief       PNG decode via stb_image. See image_decode.h.
++ * @brief       PNG and JPEG decode via stb_image. See image_decode.h.
+  *
+@@ -15,2 +15,3 @@
+ #define STBI_ONLY_PNG
++#define STBI_ONLY_JPEG  // legomovie-renut: the start-up card
+ #define STBI_NO_FAILURE_STRINGS

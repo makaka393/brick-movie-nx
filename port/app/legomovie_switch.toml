@@ -1,0 +1,45 @@
+# The LEGO Movie Videogame for Nintendo Switch: player options (legomovie_nx.toml).
+# Delete this file to get the defaults back at the next launch.
+
+# Language: "System" (the console's), "English", "Russian", "German", "French", "Spanish", "Italian", ...
+language = "System"
+
+# Frame rate cap: a number, "Off", or "Game" (the game's own pacing: as fast as the console draws it). "30" is steady
+# without an overclock and saves the battery.
+frame_cap = "30"
+renut_vsync = false
+
+# Controls: hold PLUS + MINUS for the settings menu.
+# false = the Switch's letters (A is A); true = by position, as on an Xbox pad (the bottom button is A).
+input_xbox_layout = false
+input_rumble = true
+input_menu_combo = "PLUS+MINUS"
+
+# The card shown while the game starts.
+startup_card = true
+
+# The frame counter, and the logs a bug report needs (logs/renut_NNN.log).
+banjo_show_fps = false
+log_level = "info"
+log_file_writer = true
+
+# Read by the start-up code before the other settings.
+banjo_code_blocks = false
+
+[input_p1]
+a = ""
+b = ""
+x = ""
+y = ""
+lb = ""
+rb = ""
+lt = ""
+rt = ""
+start = ""
+back = ""
+ls = ""
+rs = ""
+up = ""
+down = ""
+left = ""
+right = ""

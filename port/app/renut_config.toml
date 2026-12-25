@@ -1,0 +1,43 @@
+# The LEGO Movie Videogame (Title ID 57520841, Title Update 2, XDK D3D9 2.0.21256) - ReXGlue codegen configuration.
+# Keeps the internal target/project name "renut" so CMake, the post-codegen passes and the Renut glue work unchanged.
+# assets/ points at the extracted game with the TU2-patched default.xex.
+
+includes = [
+"config/renut_funcs.toml",
+"config/renut_hooks.toml",
+"overrides.toml",
+]
+
+# Safe optimised codegen keys (no per-game register-diet audit needed):
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+skip_msr = true
+dform_disp_split = true
+fctiwz_inline = true
+fcti_inline = true
+dcbt_prefetch = true
+rotate_word_shifts = true
+fp_compares_modeless = true
+fp_mode_lookahead = true
+fp_mode_lookahead_past_branch = true
+fp_copy_pairs = true
+fp_copy_forwarding = true
+div_inline = true
+fp_moves_modeless = true
+
+# Register-diet keys: off until audited on this game's code generation.
+# non_volatile_as_local = true
+# elide_lr_stores = true
+# non_argument_as_local = true
+
+project_name = "renut"
+file_path = "assets/default.xex"
+out_directory_path = "generated"
+
+# The C runtime's setjmp and longjmp.
+setjmp_address = 0x83189E30
+longjmp_address = 0x83189B10
+
+[functions]

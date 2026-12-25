@@ -1,0 +1,6 @@
+# The scripts and patches run in Linux, also on a Windows PC, whose git would give them Windows line ends otherwise.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.jpg binary
+*.png binary
+*.ico binary
